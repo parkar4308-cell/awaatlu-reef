@@ -311,10 +311,11 @@ void main() {
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
   col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-  // Translucent crystal water straight down into shallow reefs; opaque toward horizon/deep/foam
-  float shallowClear = smoothstep(1.2, 10.5, depth);
-  float alpha = mix(0.58, 0.93, clamp(shallowClear * 0.55 + fresnel * 0.52, 0.0, 1.0));
-  alpha = mix(alpha, 0.97, clamp(foam * 0.85 + fogFactor * 0.9, 0.0, 1.0));
+  // Translucent crystal water straight down into shallow reefs so 3D fish schools read cleanly!
+  float shallowClear = smoothstep(0.8, 7.5, depth);
+  float alpha = mix(0.34, 0.72, clamp(shallowClear * 0.65 + fresnel * 0.42, 0.0, 1.0));
+  alpha = mix(alpha, 0.90, clamp(smoothstep(7.5, 18.0, depth) * 0.5 + fresnel * 0.5, 0.0, 1.0));
+  alpha = mix(alpha, 0.97, clamp(foam * 0.82 + fogFactor * 0.92, 0.0, 1.0));
 
   gl_FragColor = vec4(col, alpha);
 }

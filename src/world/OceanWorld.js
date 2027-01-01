@@ -426,12 +426,13 @@ export class OceanWorld {
     const normal = setupMap("./textures/coral_ground_normal.jpg", false);
     const rough = setupMap("./textures/coral_ground_rough.jpg", false);
 
-    // Covers the full course span (z = +260..-1340, x = -240..+240)
-    const bedSegX = this.tier === "high" ? 48 : 28;
-    const bedSegZ = this.tier === "high" ? 96 : 56;
-    const geo = new THREE.PlaneGeometry(480, 1600, bedSegX, bedSegZ);
+    // Centered 1100x1100m seabed covering the full 360° open-ocean arena with zero edge seams
+    albedo.repeat.set(48, 48);
+    normal.repeat.set(48, 48);
+    rough.repeat.set(48, 48);
+    const bedSeg = this.tier === "high" ? 48 : 32;
+    const geo = new THREE.PlaneGeometry(1100, 1100, bedSeg, bedSeg);
     geo.rotateX(-Math.PI * 0.5);
-    geo.translate(0, 0, -540);
     this.seabedGeo = geo;
 
     this.seabedMat = new THREE.MeshStandardMaterial({
@@ -678,6 +679,25 @@ export class OceanWorld {
 
     const isBelow = !!underwater;
     this.oceanMat.uniforms.uCameraBelow.value = isBelow ? 1.0 : 0.0;
+    this.celestialGroup.visible = !isBelow && Boolean(this.currentAtmo && this.currentAtmo.showPolyphemus);
+    this.skyMesh.visible = !isBelow;
+
+    // Seamless underwater fog transition (eliminates bright horizon strip underwater!)
+    if (this.scene && this.scene.fog && this.scene.fog.isFogExp2 && this.currentAtmo) {
+      if (isBelow) {
+        this.scene.fog.color.set(this.currentAtmo.underwaterFog);
+        this.scene.fog.density = this.currentAtmo.underwaterDensity * 0.88;
+        if (this.scene.background && this.scene.background.isColor) {
+          this.scene.background.set(this.currentAtmo.underwaterFog);
+        }
+      } else {
+        this.scene.fog.color.set(this.currentAtmo.fogColor);
+        this.scene.fog.density = this.currentAtmo.fogDensity;
+        if (this.scene.background && this.scene.background.isColor) {
+          this.scene.background.set(this.currentAtmo.fogColor);
+        }
+      }
+    }
 
     if (player) {
       this.oceanMat.uniforms.uPlayerPos.value.set(player.x || 0, player.y || 0, player.z || 0);

@@ -1,15 +1,15 @@
 /**
- * WildlifeRig — Articulated GLB wildlife animation rig for AWA'ATLU: Reef of the Pandoran Tide.
+ * WildlifeRig — Articulated GLB rig for AWA'ATLU v2: Tsurak Reef Hunt & Whaler Ambush.
  *
  * Manages:
- * - Hero Skimwing + rider arms/reins/saddle/spear (skimwing_hero.glb)
- * - Baby Ilu Pup (ilu_creature.glb, scale 0.62, brighter teal spots)
- * - Mother Ilu at Sanctuary (ilu_creature.glb, scale 2.15)
- * - Patrolling Akula reef shark (akula_shark.glb)
- * - Breaching Tulkun whale (tulkun_whale.glb)
- *
- * Orientation: Blender exports +Y forward -> Three.js -Z forward, +Z up -> +Y up.
- * Emissives on creature skins are clamped <= 0.35 so lighting stays naturalistic.
+ * - Hero Tsurak/Skimwing + full articulated 3m Na'vi warrior rider (skimwing_hero.glb):
+ *   * "underwater": wings tucked sleekly back, rapid 8.5 Hz lateral S-wave tail swim
+ *   * "skimming":   wings locked taut in horizontal ground-effect glide (NO flapping!),
+ *                   lower caudal lobe submerged whipping at 9.5 Hz for flying-fish propulsion!
+ *   * "breaching":  wings flared wide, LowerJaw wide open war-cry, rider rises upright
+ *                   aiming HeldSpear overhead (w/ snap throw follow-through!) or HeldBow
+ * - Patrolling Apex Akula shark (akula_shark.glb)
+ * - Breaching ambient Tulkun whale (tulkun_whale.glb)
  */
 
 import * as THREE from "three";
@@ -24,37 +24,24 @@ function shortestAngleDiff(from, to) {
   return d - Math.PI;
 }
 
-function clampCreatureMaterials(root, maxSkinEmissive = 0.35, doubleSideRegex = null) {
-  root.traverse((child) => {
-    if (!child.isMesh) return;
-    child.castShadow = true;
-    child.receiveShadow = true;
-    const mats = Array.isArray(child.material) ? child.material : [child.material];
-    for (const m of mats) {
-      if (!m) continue;
-      const matName = m.name || "";
-      const meshName = child.name || "";
-      if (doubleSideRegex && (doubleSideRegex.test(matName) || doubleSideRegex.test(meshName))) {
-        m.side = THREE.DoubleSide;
-      }
-      if ("emissiveIntensity" in m && m.emissiveIntensity > maxSkinEmissive) {
-        m.emissiveIntensity = maxSkinEmissive;
-      }
-    }
-  });
+function captureRest(node) {
+  if (!node) return null;
+  return {
+    rx: node.rotation.x,
+    ry: node.rotation.y,
+    rz: node.rotation.z,
+    px: node.position.x,
+    py: node.position.y,
+    pz: node.position.z,
+  };
 }
 
-/**
- * Finds the outermost wingtip vertex in `wingNode` local space (min X for left, max X for right)
- * so ReefFX water spray plumes originate accurately at the Skimwing's wingtips.
- */
 function findWingTipLocal(wingNode, side, fallback) {
   if (!wingNode) return fallback.clone();
   wingNode.updateMatrixWorld(true);
   const invWing = new THREE.Matrix4().copy(wingNode.matrixWorld).invert();
   const v = new THREE.Vector3();
   const localMat = new THREE.Matrix4();
-
   let bestX = side < 0 ? Infinity : -Infinity;
   const best = fallback.clone();
   let found = false;
@@ -74,23 +61,8 @@ function findWingTipLocal(wingNode, side, fallback) {
     }
   });
 
-  if (found) {
-    // Nudge slightly back toward trailing edge so spray trails naturally
-    best.z += 0.14;
-  }
+  if (found) best.z += 0.14;
   return best;
-}
-
-function captureRest(node) {
-  if (!node) return null;
-  return {
-    rx: node.rotation.x,
-    ry: node.rotation.y,
-    rz: node.rotation.z,
-    px: node.position.x,
-    py: node.position.y,
-    pz: node.position.z,
-  };
 }
 
 export class WildlifeRig {
@@ -106,14 +78,6 @@ export class WildlifeRig {
     this.skimwingRoot.name = "SkimwingRigRoot";
     this.skimwingRoot.rotation.order = "YXZ";
 
-    this.pupRoot = new THREE.Group();
-    this.pupRoot.name = "BabyIluPupRoot";
-    this.pupRoot.rotation.order = "YXZ";
-
-    this.motherRoot = new THREE.Group();
-    this.motherRoot.name = "MotherIluRoot";
-    this.motherRoot.rotation.order = "YXZ";
-
     this.akulaRoot = new THREE.Group();
     this.akulaRoot.name = "AkulaSharkRoot";
     this.akulaRoot.rotation.order = "YXZ";
@@ -122,13 +86,7 @@ export class WildlifeRig {
     this.tulkunRoot.name = "TulkunWhaleRoot";
     this.tulkunRoot.rotation.order = "YXZ";
 
-    this.root.add(
-      this.skimwingRoot,
-      this.pupRoot,
-      this.motherRoot,
-      this.akulaRoot,
-      this.tulkunRoot
-    );
+    this.root.add(this.skimwingRoot, this.akulaRoot, this.tulkunRoot);
 
     this.skim = {
       model: null,
@@ -136,31 +94,23 @@ export class WildlifeRig {
       rest: {},
       wingTipL: new THREE.Object3D(),
       wingTipR: new THREE.Object3D(),
+      tailSplashMarker: new THREE.Object3D(),
+      muzzleMarker: new THREE.Object3D(),
     };
-    this.pup = { model: null, body: null, tail: null, flippersF: [], flippersB: [], rest: {} };
-    this.mother = { model: null, body: null, tail: null, flippersF: [], flippersB: [], rest: {} };
     this.akula = { model: null, body: null, tail: null, rest: {} };
     this.tulkun = { model: null, body: null, tail: null, rest: {} };
 
-    this._smoothedSteer = 0;
-    this._tulkunSide = 1;
-    this._tmpBox = new THREE.Box3();
-    this._tmpCenter = new THREE.Vector3();
-    this._tmpFallbackTipL = new THREE.Vector3(-4.95, 1.38, -0.68);
-    this._tmpFallbackTipR = new THREE.Vector3(4.95, 1.38, -0.68);
+    this._wingBlendUW = 0;
+    this._wingBlendBreach = 0;
+    this._riderRise = 0;
+    this._isFpv = false;
+    this._tmpFallbackTipL = new THREE.Vector3(-5.1, 0.25, -0.6);
+    this._tmpFallbackTipR = new THREE.Vector3(5.1, 0.25, -0.6);
+    this._initializedPose = false;
   }
 
-  /**
-   * Load skimwing_hero.glb, ilu_creature.glb, akula_shark.glb, and tulkun_whale.glb.
-   * Falls back gracefully to minimal articulated placeholders if any load fails.
-   */
   async loadAssets(onProgress) {
-    const files = [
-      "skimwing_hero.glb",
-      "ilu_creature.glb",
-      "akula_shark.glb",
-      "tulkun_whale.glb",
-    ];
+    const files = ["skimwing_hero.glb", "akula_shark.glb", "tulkun_whale.glb"];
     let done = 0;
     const loadOne = (filename) =>
       new Promise((resolve) => {
@@ -173,7 +123,7 @@ export class WildlifeRig {
           },
           undefined,
           (err) => {
-            console.warn(`[WildlifeRig] Failed to load ${filename}, using fallback:`, err?.message || err);
+            console.warn(`[WildlifeRig] Failed to load ${filename}:`, err?.message || err);
             done += 1;
             if (typeof onProgress === "function") onProgress(done / files.length, filename);
             resolve({ ok: false, gltf: null });
@@ -181,16 +131,38 @@ export class WildlifeRig {
         );
       });
 
-    const [skimRes, iluRes, akulaRes, tulkunRes] = await Promise.all(files.map(loadOne));
-
-    this._setupSkimwing(skimRes.ok && skimRes.gltf?.scene ? skimRes.gltf.scene : this._createFallbackSkimwing());
-    this._setupIluPair(iluRes.ok && iluRes.gltf?.scene ? iluRes.gltf.scene : this._createFallbackIlu());
-    this._setupAkula(akulaRes.ok && akulaRes.gltf?.scene ? akulaRes.gltf.scene : this._createFallbackAkula());
-    this._setupTulkun(tulkunRes.ok && tulkunRes.gltf?.scene ? tulkunRes.gltf.scene : this._createFallbackTulkun());
+    const [skimRes, akulaRes, tulkunRes] = await Promise.all(files.map(loadOne));
+    if (skimRes.ok && skimRes.gltf?.scene) this._setupSkimwing(skimRes.gltf.scene);
+    if (akulaRes.ok && akulaRes.gltf?.scene) this._setupAkula(akulaRes.gltf.scene);
+    if (tulkunRes.ok && tulkunRes.gltf?.scene) this._setupTulkun(tulkunRes.gltf.scene);
   }
 
   _setupSkimwing(model) {
-    clampCreatureMaterials(model, 0.35, /membrane|wing|vein|rudder/i);
+    model.traverse((child) => {
+      if (!child.isMesh) return;
+      child.castShadow = true;
+      child.receiveShadow = true;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const m of mats) {
+        if (!m) continue;
+        const mn = m.name || "";
+        const cn = child.name || "";
+        if (/wing|membrane|crest|fluke|fin|feather|cloth/i.test(mn) || /wing|membrane|crest|fluke/i.test(cn)) {
+          m.side = THREE.DoubleSide;
+        }
+        // Enable translucent iridescent butterfly wing membranes cleanly in Three.js!
+        if (/TsurakWing/i.test(mn)) {
+          m.transparent = true;
+          m.alphaTest = 0.08;
+          m.depthWrite = false;
+          m.side = THREE.DoubleSide;
+        }
+        if ("emissiveIntensity" in m && m.emissiveIntensity > 0.35) {
+          m.emissiveIntensity = 0.35;
+        }
+      }
+    });
+
     this.skimwingRoot.clear();
     this.skimwingRoot.add(model);
     this.skim.model = model;
@@ -198,15 +170,24 @@ export class WildlifeRig {
     const pivotNames = [
       "Body",
       "NeckHead",
+      "LowerJaw",
       "WingL",
       "WingR",
-      "TailFin",
-      "Saddle",
-      "ReinL",
-      "ReinR",
-      "ArmL",
-      "ArmR",
-      "Spear",
+      "PelvicL",
+      "PelvicR",
+      "TailSeg1",
+      "TailSeg2",
+      "TailFluke",
+      "QueueL",
+      "QueueR",
+      "RiderRoot",
+      "RiderTorso",
+      "RiderHead",
+      "RiderArmL",
+      "RiderArmR",
+      "HeldSpear",
+      "HeldBow",
+      "Quiver",
     ];
     for (const name of pivotNames) {
       const node = model.getObjectByName(name) || null;
@@ -214,32 +195,9 @@ export class WildlifeRig {
       this.skim.rest[name] = captureRest(node);
     }
 
-    // Ensure wing membranes & tail rudder render cleanly from both sides
-    for (const wName of ["WingL", "WingR", "TailFin"]) {
-      const wNode = this.skim.nodes[wName];
-      if (!wNode) continue;
-      wNode.traverse((c) => {
-        if (!c.isMesh || !c.material) return;
-        const mats = Array.isArray(c.material) ? c.material : [c.material];
-        for (const m of mats) {
-          if (/membrane|vein|rudder/i.test(m.name || "") || /membrane|rudder/i.test(c.name || "")) {
-            m.side = THREE.DoubleSide;
-          }
-          if ("emissiveIntensity" in m && m.emissiveIntensity > 0.35) {
-            m.emissiveIntensity = 0.35;
-          }
-        }
-      });
-    }
-
-    // Attach wingtip spray emitters inside WingL / WingR so world positions follow flapping/banking!
+    // Wingtip splash emitters
     const wingL = this.skim.nodes.WingL;
     const wingR = this.skim.nodes.WingR;
-    this.skim.wingTipL = new THREE.Object3D();
-    this.skim.wingTipL.name = "WingTipL_Emitter";
-    this.skim.wingTipR = new THREE.Object3D();
-    this.skim.wingTipR.name = "WingTipR_Emitter";
-
     if (wingL) {
       this.skim.wingTipL.position.copy(findWingTipLocal(wingL, -1, this._tmpFallbackTipL));
       wingL.add(this.skim.wingTipL);
@@ -255,520 +213,260 @@ export class WildlifeRig {
       this.skimwingRoot.add(this.skim.wingTipR);
     }
 
-    this.skimwingRoot.updateMatrixWorld(true);
-  }
+    // Tail lower-lobe propulsion spray emitter!
+    const fluke = this.skim.nodes.TailFluke;
+    if (fluke) {
+      this.skim.tailSplashMarker.position.set(0, -1.05, 0.72);
+      fluke.add(this.skim.tailSplashMarker);
+    } else {
+      this.skim.tailSplashMarker.position.set(0, -0.5, 6.2);
+      this.skimwingRoot.add(this.skim.tailSplashMarker);
+    }
 
-  _setupIluPair(baseModel) {
-    // Clone twice for Baby Ilu Pup (scale 0.62, brighter teal spots) & Mother Ilu (scale 2.15)
-    const pupModel = baseModel.clone(true);
-    const motherModel = baseModel.clone(true);
-
-    this._configureIluInstance(pupModel, this.pup, this.pupRoot, 0.62, true);
-    this._configureIluInstance(motherModel, this.mother, this.motherRoot, 2.15, false);
-  }
-
-  _configureIluInstance(model, target, rootGroup, scale, isPup) {
-    rootGroup.clear();
-    model.scale.setScalar(scale);
-    rootGroup.add(model);
-    target.model = model;
-    target.flippersF = [];
-    target.flippersB = [];
-
-    model.traverse((child) => {
-      if (!child.isMesh) return;
-      child.castShadow = true;
-      child.receiveShadow = true;
-      if (child.material) {
-        const cloned = child.material.clone();
-        const isSpot = /spot/i.test(child.name || "") || /spot/i.test(cloned.name || "");
-        if (isSpot) {
-          cloned.color.setHex(isPup ? 0x7ef6ff : 0x4cdff2);
-          if ("emissive" in cloned) {
-            cloned.emissive.setHex(isPup ? 0x3ce8ff : 0x20b8d8);
-          }
-          cloned.emissiveIntensity = isPup ? 0.35 : 0.28;
-        } else if (/skin|ilu/i.test(cloned.name || "")) {
-          if (isPup) {
-            cloned.color.multiply(new THREE.Color(1.08, 1.15, 1.18));
-          }
-          cloned.emissiveIntensity = isPup ? 0.20 : 0.12;
-        } else {
-          if ("emissiveIntensity" in cloned && cloned.emissiveIntensity > 0.35) {
-            cloned.emissiveIntensity = 0.35;
-          }
-        }
-        child.material = cloned;
-      }
-
-      const name = child.name || "";
-      if (/^FlipperF/i.test(name) || /^FlipperB/i.test(name)) {
-        if (child.geometry) {
-          if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
-          child.geometry.boundingBox.getCenter(this._tmpCenter);
-        } else {
-          this._tmpCenter.copy(child.position);
-        }
-        const side = this._tmpCenter.x < 0 ? -1 : 1;
-        const entry = { node: child, side, rest: captureRest(child) };
-        if (/^FlipperF/i.test(name)) {
-          target.flippersF.push(entry);
-        } else {
-          target.flippersB.push(entry);
+    // Ensure Tsurak crest & tail fluke stay luminous under moonlit night skies (no black triangles!)
+    model.traverse((c) => {
+      if (!c.isMesh || !c.material) return;
+      const mats = Array.isArray(c.material) ? c.material : [c.material];
+      for (const m of mats) {
+        if (/TsurakCrest/i.test(m.name || "") && m.emissiveIntensity !== undefined) {
+          m.emissiveIntensity = Math.max(m.emissiveIntensity, 0.28);
         }
       }
     });
 
-    target.body = model.getObjectByName("Body") || null;
-    target.tail = model.getObjectByName("Tail") || null;
-    target.rest.body = captureRest(target.body);
-    target.rest.tail = captureRest(target.tail);
+    // Collect rider body meshes hidden in FPV (keeps RiderArmL/R & HeldBow/HeldSpear visible!)
+    this.skim.fpvHideNodes = [];
+    const hideNames = new Set([
+      "RiderHead",
+      "RiderTorsoMesh",
+      "Quiver",
+      "Bandolier",
+      "LoinBelt",
+      "LoinFlapF",
+      "LoinFlapB",
+      "RiderTail",
+      "RiderLegL",
+      "RiderLegR",
+      "RiderLegLWrap",
+      "RiderLegRWrap",
+    ]);
+    model.traverse((obj) => {
+      if (hideNames.has(obj.name)) this.skim.fpvHideNodes.push(obj);
+    });
+
+    // Weapon muzzle emitter
+    const armR = this.skim.nodes.RiderArmR;
+    if (armR) {
+      this.skim.muzzleMarker.position.set(0.12, 0.35, -1.25);
+      armR.add(this.skim.muzzleMarker);
+    } else {
+      this.skim.muzzleMarker.position.set(0.45, 2.0, -1.5);
+      this.skimwingRoot.add(this.skim.muzzleMarker);
+    }
   }
 
   _setupAkula(model) {
-    clampCreatureMaterials(model, 0.35);
+    model.traverse((c) => {
+      if (!c.isMesh) return;
+      c.castShadow = true;
+      const m = c.material;
+      if (m && "emissiveIntensity" in m && m.emissiveIntensity > 0.32) m.emissiveIntensity = 0.32;
+    });
     this.akulaRoot.clear();
     this.akulaRoot.add(model);
     this.akula.model = model;
-    this.akula.body = model.getObjectByName("Body") || null;
     this.akula.tail = model.getObjectByName("Tail") || null;
-    this.akula.rest.body = captureRest(this.akula.body);
     this.akula.rest.tail = captureRest(this.akula.tail);
   }
 
   _setupTulkun(model) {
-    clampCreatureMaterials(model, 0.35);
+    model.traverse((c) => {
+      if (!c.isMesh) return;
+      const m = c.material;
+      if (m && "emissiveIntensity" in m && m.emissiveIntensity > 0.35) m.emissiveIntensity = 0.35;
+    });
     this.tulkunRoot.clear();
     this.tulkunRoot.add(model);
     this.tulkun.model = model;
-    this.tulkun.body = model.getObjectByName("Body") || null;
     this.tulkun.tail = model.getObjectByName("Tail") || null;
-    this.tulkun.rest.body = captureRest(this.tulkun.body);
     this.tulkun.rest.tail = captureRest(this.tulkun.tail);
+    model.scale.setScalar(1.35);
   }
 
-  /**
-   * Reset creature visibility and place Mother Ilu at the stage Sanctuary.
-   */
-  setStage(stageSpec) {
-    if (!stageSpec) return;
-    this._smoothedSteer = 0;
-
-    // Akula shark visibility
-    this.akulaRoot.visible = Boolean(stageSpec.akula);
-    if (stageSpec.akula) {
-      this.akulaRoot.position.set(
-        stageSpec.akula.baseX + (stageSpec.akula.patrolRadius || 20),
-        -0.5,
-        stageSpec.akula.baseZ
-      );
-    }
-
-    // Mother Ilu at Sanctuary lagoon
-    if (stageSpec.sanctuary) {
-      this.motherRoot.visible = true;
-      this.motherRoot.position.set(stageSpec.sanctuary.x, 0.25, stageSpec.sanctuary.z);
-      // Wait gracefully angled toward incoming +Z approach
-      this.motherRoot.rotation.set(0, Math.PI * 0.72, 0);
-    }
-
-    // Tulkun breach side (angles hero 3/4 crest & flank silhouette toward rider)
-    if (stageSpec.tulkun) {
-      const centerX = typeof stageSpec.centerlineAt === "function"
-        ? stageSpec.centerlineAt(stageSpec.tulkun.z)
-        : 0;
-      this._tulkunSide = stageSpec.tulkun.x >= centerX ? 1 : -1;
-      this.tulkunRoot.position.set(stageSpec.tulkun.x, -14.0, stageSpec.tulkun.z);
-      this.tulkunRoot.visible = false;
-    } else {
-      this.tulkunRoot.visible = false;
-    }
-  }
-
-  /**
-   * Drive all creature transforms, articulated flaps, reins, tail sweeps, and reunion poses.
-   */
-  update(time, dt, sim) {
-    if (!sim || !sim.player) return;
-    const safeDt = clamp(dt || 0.016, 0.001, 0.05);
-
-    this._updateSkimwing(time, safeDt, sim.player);
-    this._updateIluPair(time, safeDt, sim);
-    this._updateAkula(time, sim.akula);
-    this._updateTulkun(time, sim.tulkun);
-  }
-
-  _updateSkimwing(time, dt, p) {
-    this.skimwingRoot.position.set(p.x, p.y, p.z);
-    this.skimwingRoot.rotation.order = "YXZ";
-    this.skimwingRoot.rotation.set(p.pitch || 0, p.yaw || 0, p.roll || 0);
-
-    // Infer smooth steering input from yawVel (-steer * turnRate)
-    const steerApprox = clamp(-(p.yawVel || 0) / 1.55, -1, 1);
-    this._smoothedSteer += (steerApprox - this._smoothedSteer) * Math.min(1, dt * 10.0);
-    const steer = this._smoothedSteer;
-
-    const wp = p.wingPhase ?? time * 4.2;
-    const surge = p.surgeTimer > 0;
-    const nodes = this.skim.nodes;
-    const rest = this.skim.rest;
-
-    // 1. WingL / WingR sweeping flap, bank dip near water spray, & high-speed sweep back
-    let flapAmp = 0.14;
-    let dihedral = 0.08;
-    let sweep = 0.04;
-    if (p.airborne) {
-      flapAmp = 0.46;
-      dihedral = 0.06;
-      sweep = 0.06;
-    } else if (p.inWater) {
-      flapAmp = 0.34;
-      dihedral = -0.04;
-      sweep = 0.16;
-    } else if (surge) {
-      flapAmp = 0.22;
-      dihedral = 0.05;
-      sweep = 0.18;
-    }
-    const flap = Math.sin(wp) * flapAmp + dihedral;
-    const bankDip = clamp((p.roll || 0) * 0.14, -0.10, 0.10);
-    const twist = Math.cos(wp) * flapAmp * 0.18 + (p.inWater ? -0.08 : 0.02);
-
-    if (nodes.WingL && rest.WingL) {
-      // +rotZ drops left wing (-X), -rotZ lifts left wing; -rotY sweeps back (+Z)
-      nodes.WingL.rotation.z = clamp(rest.WingL.rz - flap + bankDip, -0.58, 0.48);
-      nodes.WingL.rotation.y = rest.WingL.ry - sweep + steer * 0.04;
-      nodes.WingL.rotation.x = rest.WingL.rx + twist;
-    }
-    if (nodes.WingR && rest.WingR) {
-      // +rotZ lifts right wing (+X), -rotZ drops right wing; +rotY sweeps back (+Z)
-      nodes.WingR.rotation.z = clamp(rest.WingR.rz + flap + bankDip, -0.48, 0.58);
-      nodes.WingR.rotation.y = rest.WingR.ry + sweep + steer * 0.04;
-      nodes.WingR.rotation.x = rest.WingR.rx + twist;
-    }
-
-    // 2. NeckHead subtle turn anticipation & glide nod
-    if (nodes.NeckHead && rest.NeckHead) {
-      nodes.NeckHead.rotation.y = rest.NeckHead.ry - steer * 0.22;
-      nodes.NeckHead.rotation.x = rest.NeckHead.rx + (p.pitch || 0) * 0.22 + Math.sin(wp - 0.55) * 0.04;
-      nodes.NeckHead.rotation.z = rest.NeckHead.rz - steer * 0.08;
-    }
-
-    // 3. TailFin sinuous rudder wag
-    if (nodes.TailFin && rest.TailFin) {
-      const wagAmp = p.inWater ? 0.26 : p.airborne ? 0.12 : 0.14;
-      nodes.TailFin.rotation.y = rest.TailFin.ry + Math.sin(wp * 0.92 - 0.9) * wagAmp + steer * 0.20;
-      nodes.TailFin.rotation.x = rest.TailFin.rx + (p.inWater ? -0.06 : 0.0) + Math.cos(wp * 0.5) * 0.04;
-    }
-
-    // 4. Rider ArmL / ArmR gentle pull on braided reins matching steering input
-    const pullL = Math.max(0, -steer);
-    const pullR = Math.max(0, steer);
-    const brace = surge ? 0.06 : p.airborne ? -0.04 : 0;
-    const breath = Math.sin(wp) * 0.02;
-
-    if (nodes.ArmL && rest.ArmL) {
-      nodes.ArmL.position.z = rest.ArmL.pz + pullL * 0.09 + brace * 0.5;
-      nodes.ArmL.position.y = rest.ArmL.py - pullL * 0.025 + breath;
-      nodes.ArmL.rotation.x = rest.ArmL.rx + pullL * 0.12 - breath;
-      nodes.ArmL.rotation.y = rest.ArmL.ry + steer * 0.08;
-    }
-    if (nodes.ArmR && rest.ArmR) {
-      nodes.ArmR.position.z = rest.ArmR.pz + pullR * 0.09 + brace * 0.5;
-      nodes.ArmR.position.y = rest.ArmR.py - pullR * 0.025 + breath;
-      nodes.ArmR.rotation.x = rest.ArmR.rx + pullR * 0.12 - breath;
-      nodes.ArmR.rotation.y = rest.ArmR.ry + steer * 0.08;
-    }
-
-    // Subtle rein sway keeping straps anchored to collar and rider hands
-    if (nodes.ReinL && rest.ReinL) {
-      nodes.ReinL.rotation.y = rest.ReinL.ry - steer * 0.032;
-      nodes.ReinL.rotation.x = rest.ReinL.rx + pullL * 0.025;
-    }
-    if (nodes.ReinR && rest.ReinR) {
-      nodes.ReinR.rotation.y = rest.ReinR.ry - steer * 0.032;
-      nodes.ReinR.rotation.x = rest.ReinR.rx + pullR * 0.025;
-    }
-
-    // Update world matrices immediately so wingtip emitters return fresh exact coordinates
-    this.skimwingRoot.updateMatrixWorld(true);
-  }
-
-  _updateIluPair(time, dt, sim) {
-    const pup = sim.pup;
-    const mother = sim.mother;
-    const isReunion = sim.phase === "finished";
-
-    // Mother Ilu at Sanctuary
-    if (mother) {
-      this.motherRoot.position.set(mother.x, mother.y, mother.z);
-      let desiredYaw = Math.PI * 0.72 + Math.sin(time * 0.36) * 0.16;
-      if (isReunion && pup) {
-        desiredYaw = Math.atan2(-(pup.x - mother.x), -(pup.z - mother.z));
+  setFirstPerson(isFpv) {
+    this._isFpv = Boolean(isFpv);
+    if (this.skim.fpvHideNodes) {
+      for (const obj of this.skim.fpvHideNodes) {
+        obj.visible = !this._isFpv;
       }
-      const dYaw = shortestAngleDiff(this.motherRoot.rotation.y, desiredYaw);
-      this.motherRoot.rotation.y += dYaw * Math.min(1, dt * (isReunion ? 2.8 : 1.5));
-      this.motherRoot.rotation.x = Math.sin(time * 1.35) * 0.05;
-      this.motherRoot.rotation.z = Math.cos(time * 0.9) * 0.04;
-
-      if (this.mother.tail && this.mother.rest.tail) {
-        // Horizontal fluke undulation around X
-        this.mother.tail.rotation.x = this.mother.rest.tail.rx + Math.sin(time * 2.2) * 0.20;
-        this.mother.tail.rotation.y = this.mother.rest.tail.ry + Math.cos(time * 1.1) * 0.05;
-      }
-      this._animateIluFlippers(this.mother, time, 1.9, 0.16);
     }
-
-    // Baby Ilu Pup following sim.pup
-    if (pup) {
-      this.pupRoot.position.set(pup.x, pup.y, pup.z);
-      let targetYaw = pup.yaw || 0;
-      if (isReunion && mother) {
-        targetYaw = Math.atan2(-(mother.x - pup.x), -(mother.z - pup.z));
-      }
-      const dYaw = shortestAngleDiff(this.pupRoot.rotation.y, targetYaw);
-      this.pupRoot.rotation.y += dYaw * Math.min(1, dt * 6.5);
-      this.pupRoot.rotation.x = isReunion ? Math.sin(time * 2.5) * 0.06 : (pup.pitch || 0);
-      this.pupRoot.rotation.z = Math.sin(time * 2.1) * (isReunion ? 0.08 : 0.14);
-
-      if (this.pup.tail && this.pup.rest.tail) {
-        const freq = isReunion ? 4.5 : 7.4;
-        const amp = isReunion ? 0.22 : 0.34;
-        this.pup.tail.rotation.x = this.pup.rest.tail.rx + Math.sin(time * freq) * amp;
-        this.pup.tail.rotation.y = this.pup.rest.tail.ry + Math.cos(time * freq * 0.5) * 0.07;
-      }
-      this._animateIluFlippers(this.pup, time, isReunion ? 3.2 : 5.2, isReunion ? 0.16 : 0.24);
-    }
-  }
-
-  _animateIluFlippers(rig, time, freq, amp) {
-    for (let i = 0; i < rig.flippersF.length; i++) {
-      const f = rig.flippersF[i];
-      f.node.rotation.z = f.rest.rz + f.side * Math.sin(time * freq) * amp;
-      f.node.rotation.x = f.rest.rx + Math.cos(time * freq) * amp * 0.35;
-    }
-    for (let i = 0; i < rig.flippersB.length; i++) {
-      const f = rig.flippersB[i];
-      f.node.rotation.z = f.rest.rz + f.side * Math.sin(time * freq - 1.1) * amp * 0.72;
-    }
-  }
-
-  _updateAkula(time, akula) {
-    if (!akula) {
-      this.akulaRoot.visible = false;
-      return;
-    }
-    this.akulaRoot.visible = true;
-    this.akulaRoot.position.set(akula.x, akula.y, akula.z);
-    this.akulaRoot.rotation.y = akula.yaw || 0;
-    this.akulaRoot.rotation.x = akula.alert ? Math.sin(time * 3.0) * 0.06 - 0.05 : Math.sin(time * 1.4) * 0.03;
-    this.akulaRoot.rotation.z = Math.sin(time * 2.2) * (akula.alert ? 0.12 : 0.05);
-
-    const freq = akula.alert ? 11.8 : 6.4;
-    const amp = akula.alert ? 0.44 : 0.28;
-    const sweep = Math.sin(time * freq) * amp;
-
-    if (this.akula.tail && this.akula.rest.tail) {
-      // Vertical caudal fin sweeps side-to-side around Y
-      this.akula.tail.rotation.y = this.akula.rest.tail.ry + sweep;
-    }
-    if (this.akula.body && this.akula.rest.body) {
-      this.akula.body.rotation.y = this.akula.rest.body.ry - sweep * 0.15;
-    }
-  }
-
-  _updateTulkun(time, tulkun) {
-    if (!tulkun) {
-      this.tulkunRoot.visible = false;
-      return;
-    }
-    this.tulkunRoot.position.set(tulkun.x, tulkun.y, tulkun.z);
-    this.tulkunRoot.visible = tulkun.y > -13.6;
-    if (!this.tulkunRoot.visible) return;
-
-    // Angle hero 3/4 view toward course centerline so horn crest & pectoral wings silhouette dramatically
-    this.tulkunRoot.rotation.y = this._tulkunSide * 0.58;
-    this.tulkunRoot.rotation.x = tulkun.pitch || 0;
-    this.tulkunRoot.rotation.z = Math.sin(time * 0.95) * 0.09 * this._tulkunSide;
-
-    if (this.tulkun.tail && this.tulkun.rest.tail) {
-      // Horizontal whale fluke sweeps gracefully up/down around X
-      this.tulkun.tail.rotation.x = this.tulkun.rest.tail.rx + Math.sin(time * 3.1) * 0.30;
-    }
-  }
-
-  getSkimwingRoot() {
-    return this.skimwingRoot;
+    const head = this.skim.nodes.RiderHead;
+    if (head) head.visible = !this._isFpv;
   }
 
   getWingTipWorldPositions(outL, outR) {
-    if (outL) {
-      this.skim.wingTipL.getWorldPosition(outL);
-    }
-    if (outR) {
-      this.skim.wingTipR.getWorldPosition(outR);
-    }
+    this.skimwingRoot.updateMatrixWorld(true);
+    if (outL) this.skim.wingTipL.getWorldPosition(outL);
+    if (outR) this.skim.wingTipR.getWorldPosition(outR);
   }
 
-  getPupWorldPos(out) {
-    if (out) {
-      this.pupRoot.getWorldPosition(out);
-    }
-    return out;
+  getTailSplashWorldPos(out) {
+    this.skimwingRoot.updateMatrixWorld(true);
+    return this.skim.tailSplashMarker.getWorldPosition(out);
   }
 
-  // --- Graceful minimal articulated placeholder builders ---
-
-  _createFallbackSkimwing() {
-    const g = new THREE.Group();
-    const skin = new THREE.MeshStandardMaterial({ color: 0x2d7f86, roughness: 0.34 });
-    const wingMat = new THREE.MeshStandardMaterial({
-      color: 0xc29368,
-      roughness: 0.38,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.9,
-    });
-    const navi = new THREE.MeshStandardMaterial({ color: 0x357489, roughness: 0.45 });
-    const rope = new THREE.MeshStandardMaterial({ color: 0x7b5632, roughness: 0.85 });
-
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 2.4, 6, 12), skin);
-    body.rotation.x = Math.PI * 0.5;
-    body.position.y = 0.4;
-    body.name = "Body";
-    g.add(body);
-
-    const neckHead = new THREE.Group();
-    neckHead.name = "NeckHead";
-    neckHead.position.set(0, 0.48, -1.05);
-    const snout = new THREE.Mesh(new THREE.ConeGeometry(0.22, 3.0, 8), skin);
-    snout.rotation.x = -Math.PI * 0.5;
-    snout.position.set(0, 0.25, -1.5);
-    neckHead.add(snout);
-    g.add(neckHead);
-
-    for (const [side, name] of [[-1, "WingL"], [1, "WingR"]]) {
-      const wp = new THREE.Group();
-      wp.name = name;
-      wp.position.set(side * 0.46, 0.52, -0.55);
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.08, 1.4), wingMat);
-      blade.position.set(side * 2.45, 0.55, -0.15);
-      blade.rotation.z = side * 0.22;
-      wp.add(blade);
-      g.add(wp);
-    }
-
-    const tail = new THREE.Group();
-    tail.name = "TailFin";
-    tail.position.set(0, 0.08, 1.75);
-    const tMesh = new THREE.Mesh(new THREE.ConeGeometry(0.16, 4.0, 7), skin);
-    tMesh.rotation.x = Math.PI * 0.5;
-    tMesh.position.z = 2.0;
-    tail.add(tMesh);
-    g.add(tail);
-
-    const saddle = new THREE.Group();
-    saddle.name = "Saddle";
-    saddle.position.set(0, 0.9, -0.28);
-    g.add(saddle);
-
-    for (const [side, aName, rName] of [[-1, "ArmL", "ReinL"], [1, "ArmR", "ReinR"]]) {
-      const arm = new THREE.Group();
-      arm.name = aName;
-      arm.position.set(side * 0.62, 0.88, -0.18);
-      const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.72, 7), navi);
-      fore.rotation.x = Math.PI * 0.42;
-      fore.position.set(-side * 0.09, 0.11, -0.36);
-      arm.add(fore);
-      g.add(arm);
-
-      const rein = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.2, 6), rope);
-      rein.name = rName;
-      rein.rotation.x = Math.PI * 0.5;
-      rein.position.set(side * 0.36, 1.0, -1.3);
-      g.add(rein);
-    }
-
-    const spear = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 3.0, 6), rope);
-    spear.name = "Spear";
-    spear.rotation.x = Math.PI * 0.5;
-    spear.position.set(0.68, 0.74, -0.6);
-    g.add(spear);
-
-    return g;
+  getWeaponMuzzleWorldPos(out) {
+    this.skimwingRoot.updateMatrixWorld(true);
+    return this.skim.muzzleMarker.getWorldPosition(out);
   }
 
-  _createFallbackIlu() {
-    const g = new THREE.Group();
-    const skin = new THREE.MeshStandardMaterial({
-      color: 0x2a8899,
-      emissive: 0x0c4452,
-      emissiveIntensity: 0.14,
-      roughness: 0.28,
-    });
-    skin.name = "IluSkin";
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 2.8, 6, 10), skin);
-    body.rotation.x = Math.PI * 0.5;
-    body.name = "Body";
-    g.add(body);
+  update(time, dtRaw, sim) {
+    if (!sim || !sim.player) return;
+    const dt = clamp(dtRaw || 0.016, 0.001, 0.05);
+    const p = sim.player;
 
-    for (const side of [-1, 1]) {
-      const f = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.48), skin);
-      f.position.set(side * 0.9, -0.05, -0.1);
-      f.name = `FlipperF_${side}`;
-      g.add(f);
+    // Position Skimwing root directly in the ocean simulation coordinates
+    this.skimwingRoot.position.set(p.x, p.y, p.z);
+    if (!this._initializedPose) {
+      this.skimwingRoot.rotation.set(p.pitch, p.yaw, p.roll, "YXZ");
+      this._initializedPose = true;
+    } else {
+      const k = 1 - Math.exp(-18 * dt);
+      this.skimwingRoot.rotation.y += shortestAngleDiff(this.skimwingRoot.rotation.y, p.yaw) * k;
+      this.skimwingRoot.rotation.x += (p.pitch - this.skimwingRoot.rotation.x) * k;
+      this.skimwingRoot.rotation.z += (p.roll - this.skimwingRoot.rotation.z) * k;
     }
 
-    const tail = new THREE.Group();
-    tail.name = "Tail";
-    tail.position.set(0, 0, 1.85);
-    const fluke = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 1.2), skin);
-    fluke.position.z = 0.65;
-    tail.add(fluke);
-    g.add(tail);
-    return g;
-  }
+    // Smooth locomotion blend states
+    const targetUW = p.mode === "underwater" ? 1 : 0;
+    const targetBR = p.mode === "breaching" ? 1 : 0;
+    this._wingBlendUW += (targetUW - this._wingBlendUW) * Math.min(1, dt * 8.5);
+    this._wingBlendBreach += (targetBR - this._wingBlendBreach) * Math.min(1, dt * 9.0);
+    const targetRise = p.mode === "breaching" || p.aiming || p.throwAnimTimer > 0 ? 1 : 0;
+    this._riderRise += (targetRise - this._riderRise) * Math.min(1, dt * 10.0);
 
-  _createFallbackAkula() {
-    const g = new THREE.Group();
-    const skin = new THREE.MeshStandardMaterial({ color: 0x3f4852, roughness: 0.36 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.85, 5.2, 6, 12), skin);
-    body.rotation.x = Math.PI * 0.5;
-    body.name = "Body";
-    g.add(body);
-    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.9, 6), skin);
-    fin.position.set(0, 1.35, -0.2);
-    body.add(fin);
+    const n = this.skim.nodes;
+    const r = this.skim.rest;
+    const phase = p.swimCycle || time * 8.5;
 
-    const tail = new THREE.Group();
-    tail.name = "Tail";
-    tail.position.set(0, 0, 3.25);
-    const tFluke = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.6, 1.8), skin);
-    tFluke.position.z = 1.1;
-    tail.add(tFluke);
-    g.add(tail);
-    return g;
-  }
+    // 1. Pectoral & Pelvic Wings — TAUT HORIZONTAL GLIDE while skimming (NO bird-flapping!),
+    //    tucked sleekly back underwater, flared heroically wide during breach leap!
+    const skimFoldY = 0.0;
+    const uwFoldY = 0.68;      // sleek hydrofoil fold back
+    const brSpreadY = -0.14;   // slightly forward swept heroic flare
+    const wingY = skimFoldY + (uwFoldY - skimFoldY) * this._wingBlendUW + (brSpreadY - skimFoldY) * this._wingBlendBreach;
+    const wingDihedralZ =
+      0.04 * (1 - this._wingBlendUW) +
+      (-0.18) * this._wingBlendUW +
+      0.24 * this._wingBlendBreach +
+      Math.sin(time * 3.8) * 0.025; // subtle living trim, NOT flapping!
 
-  _createFallbackTulkun() {
-    const g = new THREE.Group();
-    const skin = new THREE.MeshStandardMaterial({ color: 0x3c5268, roughness: 0.32 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(2.8, 16.0, 8, 14), skin);
-    body.rotation.x = Math.PI * 0.5;
-    body.name = "Body";
-    g.add(body);
-    for (const side of [-1, 1]) {
-      const flip = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.5, 2.6), skin);
-      flip.position.set(side * 5.2, -1.2, -2.0);
-      body.add(flip);
+    if (n.WingL && r.WingL) {
+      n.WingL.rotation.set(r.WingL.rx, r.WingL.ry + wingY, r.WingL.rz - wingDihedralZ);
     }
-    const tail = new THREE.Group();
-    tail.name = "Tail";
-    tail.position.set(0, 0, 10.8);
-    const fluke = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.55, 3.2), skin);
-    fluke.position.z = 1.6;
-    tail.add(fluke);
-    g.add(tail);
-    return g;
+    if (n.WingR && r.WingR) {
+      n.WingR.rotation.set(r.WingR.rx, r.WingR.ry - wingY, r.WingR.rz + wingDihedralZ);
+    }
+    if (n.PelvicL && r.PelvicL) {
+      n.PelvicL.rotation.set(r.PelvicL.rx, r.PelvicL.ry + wingY * 0.65, r.PelvicL.rz - wingDihedralZ * 0.45);
+    }
+    if (n.PelvicR && r.PelvicR) {
+      n.PelvicR.rotation.set(r.PelvicR.rx, r.PelvicR.ry - wingY * 0.65, r.PelvicR.rz + wingDihedralZ * 0.45);
+    }
+
+    // 2. Authentic 3-Joint Lateral Swimming Tail S-Wave (PROPULSION IN WATER!)
+    //    Vigorous while skimming & underwater; slow gliding sway while airborne breaching.
+    const tailAmp = p.mode === "breaching" ? 0.10 : p.mode === "underwater" ? 0.34 : 0.38;
+    const bodyCounter = Math.sin(phase) * tailAmp * 0.12;
+    if (n.Body && r.Body) {
+      n.Body.rotation.y = r.Body.ry + bodyCounter;
+    }
+    if (n.TailSeg1 && r.TailSeg1) {
+      n.TailSeg1.rotation.y = r.TailSeg1.ry + Math.sin(phase) * tailAmp * 0.55;
+    }
+    if (n.TailSeg2 && r.TailSeg2) {
+      n.TailSeg2.rotation.y = r.TailSeg2.ry + Math.sin(phase - 0.95) * tailAmp * 0.85;
+    }
+    if (n.TailFluke && r.TailFluke) {
+      n.TailFluke.rotation.y = r.TailFluke.ry + Math.sin(phase - 1.85) * tailAmp * 1.15;
+    }
+
+    // 3. Neck, Head & Articulated LowerJaw (war-cry open during breach!)
+    if (n.NeckHead && r.NeckHead) {
+      const aimYawLocal = clamp(shortestAngleDiff(p.yaw, p.aimYaw) * 0.28, -0.32, 0.32);
+      n.NeckHead.rotation.y = r.NeckHead.ry + aimYawLocal - bodyCounter * 0.6;
+      n.NeckHead.rotation.x = r.NeckHead.rx + this._wingBlendBreach * 0.14;
+    }
+    if (n.LowerJaw && r.LowerJaw) {
+      const jawOpen = this._wingBlendBreach * 0.42 + (p.throwAnimTimer > 0 ? 0.18 : 0.04 + Math.sin(time * 2.2) * 0.02);
+      n.LowerJaw.rotation.x = r.LowerJaw.rx - jawOpen;
+    }
+    if (n.QueueL && r.QueueL) n.QueueL.rotation.y = r.QueueL.ry + Math.sin(time * 5.2) * 0.08;
+    if (n.QueueR && r.QueueR) n.QueueR.rotation.y = r.QueueR.ry + Math.sin(time * 5.2 + 0.8) * 0.08;
+
+    // 4. Full Articulated Na'vi Warrior Rider & Weapon Animation!
+    const useBow = p.weapon === "bow";
+    if (n.HeldSpear) n.HeldSpear.visible = !useBow;
+    if (n.HeldBow) n.HeldBow.visible = useBow;
+
+    const aimPitchLocal = clamp(p.aimPitch, -0.58, 0.58);
+    const aimYawRel = clamp(shortestAngleDiff(p.yaw, p.aimYaw), -0.85, 0.85);
+    const throwPulse = p.throwAnimTimer > 0 ? Math.sin(clamp(p.throwAnimTimer / 0.34, 0, 1) * Math.PI) : 0;
+
+    if (n.RiderTorso && r.RiderTorso) {
+      // Crouch low skimming/diving; rise upright & twist into shoulder aiming while breaching!
+      const crouchX = 0.28 * (1 - this._riderRise) - 0.10 * this._riderRise;
+      n.RiderTorso.rotation.x = r.RiderTorso.rx + crouchX;
+      n.RiderTorso.rotation.y = r.RiderTorso.ry + aimYawRel * 0.62;
+    }
+    if (n.RiderHead && r.RiderHead) {
+      n.RiderHead.rotation.y = r.RiderHead.ry + aimYawRel * 0.38;
+      n.RiderHead.rotation.x = r.RiderHead.rx + aimPitchLocal * 0.55;
+    }
+    if (n.RiderArmL && r.RiderArmL) {
+      if (useBow) {
+        n.RiderArmL.rotation.x = r.RiderArmL.rx + 0.48 + aimPitchLocal * 0.7;
+        n.RiderArmL.rotation.y = r.RiderArmL.ry - 0.18;
+      } else {
+        // Gripping braided hemp reins firmly
+        n.RiderArmL.rotation.x = r.RiderArmL.rx + 0.05;
+        n.RiderArmL.rotation.y = r.RiderArmL.ry;
+      }
+    }
+    if (n.RiderArmR && r.RiderArmR) {
+      if (useBow) {
+        // Pull bowstring back!
+        n.RiderArmR.rotation.x = r.RiderArmR.rx + 0.35 + aimPitchLocal * 0.7 - throwPulse * 0.22;
+        n.RiderArmR.rotation.z = r.RiderArmR.rz - 0.36;
+      } else {
+        // Raise War-Spear high overhand while aiming, snap forward on throw!
+        const raise = this._riderRise * 0.72;
+        n.RiderArmR.rotation.x = r.RiderArmR.rx + raise * 0.85 - throwPulse * 1.45 + aimPitchLocal * 0.65;
+        n.RiderArmR.rotation.z = r.RiderArmR.rz + raise * 0.18;
+      }
+    }
+
+    // 5. Update Akula shark & ambient Tulkun whale
+    if (sim.akula && sim.akula.active && this.akula.model) {
+      this.akulaRoot.visible = true;
+      this.akulaRoot.position.set(sim.akula.x, sim.akula.y, sim.akula.z);
+      this.akulaRoot.rotation.set(0, sim.akula.yaw, 0, "YXZ");
+      if (this.akula.tail && this.akula.rest.tail) {
+        this.akula.tail.rotation.y = this.akula.rest.tail.ry + Math.sin(time * 7.2) * 0.32;
+      }
+    } else {
+      this.akulaRoot.visible = false;
+    }
+
+    if (sim.tulkun && sim.tulkun.active && this.tulkun.model) {
+      this.tulkunRoot.visible = true;
+      this.tulkunRoot.position.set(sim.tulkun.x, sim.tulkun.y, sim.tulkun.z);
+      this.tulkunRoot.rotation.set(Math.cos(sim.tulkun.phase) * 0.18, sim.tulkun.yaw, 0, "YXZ");
+      if (this.tulkun.tail && this.tulkun.rest.tail) {
+        this.tulkun.tail.rotation.x = this.tulkun.rest.tail.rx + Math.sin(time * 1.9) * 0.18;
+      }
+    } else {
+      this.tulkunRoot.visible = false;
+    }
   }
 }

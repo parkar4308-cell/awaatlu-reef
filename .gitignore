@@ -5,3 +5,4 @@ assets_src/
 *.log
 .env
 .env.*
+__pycache__/

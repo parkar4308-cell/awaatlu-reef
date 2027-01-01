@@ -168,6 +168,77 @@ def main():
         flow.append((pf[i] * 0.7 + 0.38 * math.sin(ph) + 0.22 * math.sin(ph * 1.5)) * env)
     save_wav("flow_burst.wav", flow)
 
+    # 11. Heavy Na'vi War-Spear throw whoosh + shaft snap (0.45s)
+    nst = int(SR * 0.45)
+    pst = pink_noise(nst, 61)
+    st_out = []
+    y = 0.0
+    for i in range(nst):
+        t = i / nst
+        cutoff = 0.14 + 0.62 * math.sin(min(1.0, t * 1.45) * math.pi)
+        y += cutoff * (pst[i] - y)
+        env = math.sin(min(1.0, t * 6.0) * math.pi * 0.5) * ((1.0 - t) ** 1.15)
+        snap = 0.45 * math.sin(2 * math.pi * (145 - 80 * t) * (i / SR)) * math.exp(-t * 14.0)
+        st_out.append((y * 1.35 + snap) * env)
+    save_wav("spear_throw.wav", st_out)
+
+    # 12. Heavy bow twang + taut arrow whistle (0.42s)
+    nbs = int(SR * 0.42)
+    pbs = pink_noise(nbs, 71)
+    bs_lp = lowpass(pbs, 0.55)
+    bs_out = []
+    ph = 0.0
+    for i in range(nbs):
+        t = i / SR
+        tn = i / nbs
+        f_twang = 188 * math.exp(-tn * 1.8) + 84
+        ph += 2 * math.pi * f_twang / SR
+        twang = (math.sin(ph) + 0.5 * math.sin(ph * 2.02) + 0.22 * math.sin(ph * 3.05)) * math.exp(-tn * 7.5)
+        whistle = 0.18 * math.sin(2 * math.pi * (2450 - 920 * tn) * t) * math.sin(tn * math.pi)
+        whoosh = bs_lp[i] * 0.55 * ((1.0 - tn) ** 1.8)
+        bs_out.append(twang * 0.85 + whistle + whoosh)
+    save_wav("bow_shot.wav", bs_out)
+
+    # 13. Spear/arrow impact thud + hull steel crunch (0.50s)
+    nsh = int(SR * 0.50)
+    psh = pink_noise(nsh, 83)
+    sh_lp = lowpass(psh, 0.48)
+    sh_out = []
+    for i in range(nsh):
+        t = i / SR
+        tn = i / nsh
+        thud = math.sin(2 * math.pi * (112 * math.exp(-tn * 4.5) + 38) * t) * math.exp(-tn * 9.5)
+        clang = (0.38 * math.sin(2 * math.pi * 612 * t) + 0.26 * math.sin(2 * math.pi * 937 * t)) * math.exp(-tn * 11.0)
+        crunch = sh_lp[i] * 1.2 * math.exp(-tn * 8.0)
+        sh_out.append((thud * 1.15 + clang + crunch) * min(1.0, t / 0.004))
+    save_wav("spear_hit.wav", sh_out)
+
+    # 14. Whaling boat fuel drum explosion (1.65s)
+    nex = int(SR * 1.65)
+    pex = pink_noise(nex, 97)
+    ex_lo = lowpass(pex, 0.10)
+    ex_hi = lowpass(pex, 0.65)
+    ex_out = []
+    for i in range(nex):
+        t = i / SR
+        tn = i / nex
+        boom = math.sin(2 * math.pi * (78 * math.exp(-tn * 5.2) + 28) * t) * math.exp(-tn * 3.8)
+        crack = ex_hi[i] * 1.55 * math.exp(-tn * 9.5)
+        rumble = ex_lo[i] * 2.1 * math.sin(min(1.0, tn * 18.0) * math.pi * 0.5) * ((1.0 - tn) ** 1.25)
+        ex_out.append(boom * 0.95 + crack + rumble)
+    save_wav("boat_explode.wav", ex_out)
+
+    # 15. Distant RDA diesel whaling boat engine loop (3.0s seamless)
+    nen = int(SR * 3.4)
+    pen = lowpass(pink_noise(nen, 109), 0.14)
+    en_out = []
+    for i in range(nen):
+        t = i / SR
+        chug = 0.58 + 0.42 * math.sin(2 * math.pi * 9.0 * t)
+        hum = 0.5 * math.sin(2 * math.pi * 54.0 * t) + 0.28 * math.sin(2 * math.pi * 108.0 * t) + 0.14 * math.sin(2 * math.pi * 81.0 * t)
+        en_out.append((hum * chug + pen[i] * 0.85 * chug) * 0.72)
+    save_wav("boat_engine.wav", loop_crossfade(en_out, int(SR * 0.4)))
+
 
 if __name__ == "__main__":
     main()

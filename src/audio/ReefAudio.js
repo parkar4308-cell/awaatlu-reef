@@ -15,6 +15,7 @@ const AUDIO_FILES = [
   "ocean_surf",
   "underwater_amb",
   "skim_rush",
+  "boat_engine",
   "dive_plunge",
   "breach_splash",
   "gate_chime",
@@ -22,11 +23,15 @@ const AUDIO_FILES = [
   "pup_call",
   "tulkun_song",
   "flow_burst",
+  "spear_throw",
+  "bow_shot",
+  "spear_hit",
+  "boat_explode",
 ];
 
 const EVENT_COOLDOWNS_MS = {
-  dive_enter: 320,
-  dive_exit: 320,
+  dive_enter: 300,
+  dive_exit: 300,
   splash: 220,
   jump: 240,
   gate: 110,
@@ -35,8 +40,14 @@ const EVENT_COOLDOWNS_MS = {
   tulkun_song: 2800,
   finish: 1500,
   scrape: 320,
-  akula_hit: 450,
+  akula_hit: 420,
   lap: 900,
+  spear_throw: 160,
+  bow_shot: 120,
+  spear_hit: 90,
+  boat_explode: 240,
+  harpoon_fire: 220,
+  harpoon_lock: 1400,
 };
 
 const SURFACE_CUTOFF_HZ = 14000;
@@ -56,6 +67,7 @@ export class ReefAudio {
       ocean_surf: { src: null, gain: null },
       underwater_amb: { src: null, gain: null },
       skim_rush: { src: null, gain: null },
+      boat_engine: { src: null, gain: null },
     };
 
     this._muted = false;
@@ -147,6 +159,7 @@ export class ReefAudio {
       { key: "ocean_surf", initGain: 0.28 },
       { key: "underwater_amb", initGain: 0.04 },
       { key: "skim_rush", initGain: 0.0 },
+      { key: "boat_engine", initGain: 0.0 },
     ];
 
     let startedAny = false;
@@ -217,33 +230,44 @@ export class ReefAudio {
     const mixRate = inWater ? 5.6 : 4.2;
     this._underwaterMix += (targetUnder - this._underwaterMix) * Math.min(1.0, dt * mixRate);
 
-    // Logarithmic low-pass sweep: 14,000 Hz above water -> 480 Hz underwater
-    const cutoff = SURFACE_CUTOFF_HZ * Math.pow(UNDERWATER_CUTOFF_HZ / SURFACE_CUTOFF_HZ, this._underwaterMix);
+    // Logarithmic low-pass sweep: 14,000 Hz above water -> 480 Hz underwater (also muffles in slow-mo!)
+    const slowMoDip = sim && sim.timeScale ? clamp(0.45 + 0.55 * sim.timeScale, 0.45, 1.0) : 1.0;
+    const cutoff = SURFACE_CUTOFF_HZ * Math.pow(UNDERWATER_CUTOFF_HZ / SURFACE_CUTOFF_HZ, this._underwaterMix) * slowMoDip;
     try {
       this.masterFilter.frequency.setTargetAtTime(cutoff, t, 0.045);
 
       const isMaelstrom = Boolean(sim && sim.stage && sim.stage.id === "maelstrom");
-      const surfBase = isMaelstrom ? 0.44 : 0.32;
+      const surfBase = isMaelstrom ? 0.44 : 0.30;
       const surfGain = (1.0 - this._underwaterMix * 0.9) * surfBase;
       const underGain = 0.05 + this._underwaterMix * 0.52;
 
       const speed = p ? p.speed : 0.0;
       const contact = p ? p.surfContact : 0.0;
-      const surging = Boolean(p && p.surgeTimer > 0);
-      const skimProduct = speed * contact;
-      const skimNorm = clamp(skimProduct / 30.0, 0.0, 1.25);
-      const skimGain = (1.0 - this._underwaterMix) * clamp(skimNorm, 0.0, 1.0) * (surging ? 0.54 : 0.40);
-      const skimRate = 0.78 + clamp(speed / 36.0, 0.0, 1.15) * 0.46 + (surging ? 0.10 : 0.0);
+      const skimNorm = clamp((speed * contact) / 30.0, 0.0, 1.25);
+      const skimGain = (1.0 - this._underwaterMix) * clamp(skimNorm, 0.0, 1.0) * 0.38;
+      const skimRate = (0.78 + clamp(speed / 36.0, 0.0, 1.15) * 0.46) * (0.68 + 0.32 * slowMoDip);
 
-      if (this.loops.ocean_surf.gain) {
-        this.loops.ocean_surf.gain.gain.setTargetAtTime(surfGain, t, 0.08);
+      let boatGain = 0.0;
+      if (p && sim.boats && sim.boats.length > 0) {
+        let minDist = Infinity;
+        for (const b of sim.boats) {
+          if (b.state === "sinking" || b.state === "sunk") continue;
+          const d = Math.hypot(b.x - p.x, b.z - p.z);
+          if (d < minDist) minDist = d;
+        }
+        if (minDist < 130) {
+          boatGain = Math.pow(1.0 - minDist / 130, 1.6) * 0.34 * (1.0 - this._underwaterMix * 0.55);
+        }
       }
-      if (this.loops.underwater_amb.gain) {
-        this.loops.underwater_amb.gain.gain.setTargetAtTime(underGain, t, 0.08);
-      }
+
+      if (this.loops.ocean_surf.gain) this.loops.ocean_surf.gain.gain.setTargetAtTime(surfGain, t, 0.08);
+      if (this.loops.underwater_amb.gain) this.loops.underwater_amb.gain.gain.setTargetAtTime(underGain, t, 0.08);
       if (this.loops.skim_rush.gain && this.loops.skim_rush.src) {
         this.loops.skim_rush.gain.gain.setTargetAtTime(skimGain, t, 0.06);
         this.loops.skim_rush.src.playbackRate.setTargetAtTime(skimRate, t, 0.08);
+      }
+      if (this.loops.boat_engine.gain && this.loops.boat_engine.src) {
+        this.loops.boat_engine.gain.gain.setTargetAtTime(boatGain, t, 0.09);
       }
     } catch {
       // Ignore transient Web Audio scheduling errors
@@ -300,37 +324,39 @@ export class ReefAudio {
         this._playBuffer("breach_splash", 0.76, 1.04 * jitter());
         break;
       case "splash":
-        this._playBuffer("breach_splash", 0.68, 0.94 * jitter());
+        this._playBuffer("breach_splash", 0.72, 0.94 * jitter());
         break;
       case "jump":
-        this._playBuffer("breach_splash", 0.50, 1.18 * jitter());
+        this._playBuffer("breach_splash", 0.62, 1.18 * jitter());
         break;
-      case "gate": {
-        const diveBoost = evt && evt.isDive ? 1.12 : 1.0;
-        this._playBuffer("gate_chime", 0.76, diveBoost * (0.985 + Math.random() * 0.03));
+      case "spear_throw":
+        this._playBuffer("spear_throw", 0.85, jitter());
         break;
-      }
+      case "bow_shot":
+        this._playBuffer("bow_shot", 0.82, jitter());
+        break;
+      case "spear_hit":
+        this._playBuffer("spear_hit", evt.crit ? 0.95 : 0.72, (evt.crit ? 1.06 : 0.94) * jitter());
+        break;
+      case "boat_explode":
+        this._playBuffer("boat_explode", 1.0, 0.92 + Math.random() * 0.14);
+        break;
+      case "harpoon_fire":
+        this._playBuffer("spear_throw", 0.68, 0.62 * jitter());
+        break;
+      case "harpoon_lock":
+        this._playBuffer("gate_chime", 0.42, 1.55);
+        break;
       case "pearl":
-        this._playBuffer("pearl_pickup", 0.80, 0.98 + Math.random() * 0.05);
-        break;
-      case "surge":
-        this._playBuffer("flow_burst", 0.82, 0.98 + Math.random() * 0.04);
-        break;
-      case "tulkun_song":
-        this._playBuffer("tulkun_song", 0.66, 0.99 + Math.random() * 0.02);
+      case "fish_caught":
+        this._playBuffer("pearl_pickup", 0.80, 0.98 + Math.random() * 0.08);
         break;
       case "finish":
         this._playBuffer("pup_call", 0.84, 1.0, 0.0);
         this._playBuffer("tulkun_song", 0.74, 1.0, 0.38);
         break;
-      case "scrape":
-        this._playBuffer("breach_splash", 0.38, 0.62 * jitter());
-        break;
       case "akula_hit":
-        this._playBuffer("dive_plunge", 0.74, 0.72 * jitter());
-        break;
-      case "lap":
-        this._playBuffer("gate_chime", 0.66, 1.12);
+        this._playBuffer("spear_hit", 0.85, 0.62 * jitter());
         break;
       default:
         break;

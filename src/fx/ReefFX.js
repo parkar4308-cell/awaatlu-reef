@@ -952,8 +952,96 @@ export class ReefFX {
     this.planktonAlphaAttr.needsUpdate = true;
   }
 
-  update(time, dtRaw, sim, wingTipL, wingTipR) {
+  emitTailSpray(pos, sim) {
+    if (!pos || !sim || !sim.player) return;
+    const p = sim.player;
+    const backX = Math.sin(p.yaw);
+    const backZ = Math.cos(p.yaw);
+    const rightX = Math.cos(p.yaw);
+    const rightZ = -Math.sin(p.yaw);
+    const sway = Math.sin(p.swimCycle || 0) * 1.8;
+    const waveAmp = sim.stage ? sim.stage.waveAmp : 0.7;
+    const wy = sampleWaveHeight(pos.x, pos.z, this._lastTime || 0, waveAmp) + 0.14;
+    const pal = this.palette;
+
+    // Vigorous rooster-tail water plume right off the submerged caudal fluke!
+    this.splashMist.spawn(
+      pos.x, wy, pos.z,
+      backX * 2.8 + rightX * sway, 2.2 + Math.random() * 1.8, backZ * 2.8 + rightZ * sway,
+      0.95 + Math.random() * 0.75, 2.1 + Math.random() * 1.2, 0.55 + Math.random() * 0.35,
+      pal.mistAlpha * 0.92,
+      pal.wakeTint.r, pal.wakeTint.g, pal.wakeTint.b, 0.8, 1.4, (Math.random() - 0.5) * 1.5
+    );
+    for (let i = 0; i < 2; i++) {
+      this.splashDrops.spawn(
+        pos.x + (Math.random() - 0.5) * 0.4, wy + 0.05, pos.z + (Math.random() - 0.5) * 0.4,
+        backX * (2.5 + Math.random() * 2.5) + rightX * (sway + (Math.random() - 0.5) * 1.8),
+        3.2 + Math.random() * 2.8,
+        backZ * (2.5 + Math.random() * 2.5) + rightZ * (sway + (Math.random() - 0.5) * 1.8),
+        0.24 + Math.random() * 0.24, 0.08, 0.48 + Math.random() * 0.35,
+        pal.dropAlpha, pal.dropTint.r, pal.dropTint.g, pal.dropTint.b, 9.8, 0.4, Math.random() * 6.28
+      );
+    }
+  }
+
+  emitExplosion(x, y, z, scale = 1.0) {
+    // Fiery orange-gold blast core
+    const fireN = Math.round(14 * scale);
+    for (let i = 0; i < fireN; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (2.5 + Math.random() * 10.5) * scale;
+      const hot = Math.random();
+      this.sparkles.spawn(
+        x + (Math.random() - 0.5) * 1.4 * scale,
+        y + Math.random() * 1.2 * scale,
+        z + (Math.random() - 0.5) * 1.4 * scale,
+        Math.cos(a) * spd, (4.0 + Math.random() * 9.5) * scale, Math.sin(a) * spd,
+        (2.4 + Math.random() * 2.2) * scale, 1.2 * scale, 0.65 + Math.random() * 0.45,
+        0.95, 1.0, 0.38 + hot * 0.50, 0.08 + hot * 0.14, 3.2, 0.8, Math.random() * 6.28
+      );
+    }
+    // Dark billowing explosion smoke
+    const smokeN = Math.round(10 * scale);
+    for (let i = 0; i < smokeN; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (1.5 + Math.random() * 4.5) * scale;
+      this.splashMist.spawn(
+        x + (Math.random() - 0.5) * 1.6 * scale,
+        y + 0.5 + Math.random() * 1.5 * scale,
+        z + (Math.random() - 0.5) * 1.6 * scale,
+        Math.cos(a) * spd, (3.2 + Math.random() * 4.2) * scale, Math.sin(a) * spd,
+        (3.2 + Math.random() * 2.4) * scale, (6.2 + Math.random() * 3.0) * scale, 1.6 + Math.random() * 1.1,
+        0.72, 0.16, 0.14, 0.14, -0.8, 0.6, Math.random() * 6.28
+      );
+    }
+    this.emitSplash(x, Math.max(0.15, y - 1.0), z, 1.8 * scale);
+  }
+
+  emitSmoke(x, y, z) {
+    this.splashMist.spawn(
+      x + (Math.random() - 0.5) * 1.2, y, z + (Math.random() - 0.5) * 1.2,
+      (Math.random() - 0.5) * 1.4, 2.8 + Math.random() * 2.2, (Math.random() - 0.5) * 1.4,
+      1.8 + Math.random() * 1.0, 4.2 + Math.random() * 1.8, 1.5 + Math.random() * 0.9,
+      0.56, 0.18, 0.17, 0.17, -0.6, 0.35, Math.random() * 6.28
+    );
+  }
+
+  emitFishBurst(x, y, z) {
+    for (let i = 0; i < 10; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 2.0 + Math.random() * 4.8;
+      this.sparkles.spawn(
+        x, y + 0.2, z,
+        Math.cos(a) * spd, 2.0 + Math.random() * 4.0, Math.sin(a) * spd,
+        0.95 + Math.random() * 0.65, 0.2, 0.65 + Math.random() * 0.4,
+        0.92, 0.22, 0.96, 0.92, 3.0, 0.8, Math.random() * 6.28
+      );
+    }
+  }
+
+  update(time, dtRaw, sim, wingTipL, wingTipR, tailSplashPos) {
     const dt = Math.min(0.05, Math.max(0.001, dtRaw || 0.016));
+    this._lastTime = time;
     if (!sim || !sim.player) return;
 
     const p = sim.player;
@@ -962,7 +1050,6 @@ export class ReefFX {
     this._playerY = p.y;
     this._playerZ = p.z;
 
-    // Heading basis (yaw = 0 faces -Z)
     const sinY = Math.sin(p.yaw);
     const cosY = Math.cos(p.yaw);
     const fwdX = -sinY;
@@ -972,156 +1059,83 @@ export class ReefFX {
     const backX = -fwdX;
     const backZ = -fwdZ;
 
-    // Resolve wingtip positions (fall back cleanly if caller passes null)
-    if (wingTipL) {
-      this._tipL.copy(wingTipL);
-    } else {
-      const bankOffsetY = Math.sin(p.roll) * 4.6;
-      this._tipL.set(p.x - rightX * 4.65, p.y + 0.15 + bankOffsetY, p.z - rightZ * 4.65);
-    }
-    if (wingTipR) {
-      this._tipR.copy(wingTipR);
-    } else {
-      const bankOffsetY = -Math.sin(p.roll) * 4.6;
-      this._tipR.set(p.x + rightX * 4.65, p.y + 0.15 + bankOffsetY, p.z + rightZ * 4.65);
-    }
+    if (wingTipL) this._tipL.copy(wingTipL);
+    else this._tipL.set(p.x - rightX * 5.0, p.y + 0.2, p.z - rightZ * 5.0);
+    if (wingTipR) this._tipR.copy(wingTipR);
+    else this._tipR.set(p.x + rightX * 5.0, p.y + 0.2, p.z + rightZ * 5.0);
 
-    // 1. Wingtip Spray Curtains whenever skimming the surface
     const skimming = p.surfContact > 0.25 && !p.inWater && p.speed > 5.0;
     if (skimming) {
-      const speedNorm = Math.max(0.25, Math.min(1.6, p.speed / 23.0));
-      const surgeMult = p.surgeTimer > 0 ? 1.45 : 1.0;
-      const emitRate = (28.0 + 36.0 * speedNorm) * p.surfContact * surgeMult;
-      this._wingAcc += emitRate * dt;
-
-      // Bank intensifies spray off the dipped lower wingtip while keeping both spraying
-      const bankNorm = Math.max(-1.0, Math.min(1.0, p.roll / 0.45));
-      const boostL = Math.max(0.68, 1.05 + bankNorm * 0.58) * (p.surgeTimer > 0 ? 1.25 : 1.0);
-      const boostR = Math.max(0.68, 1.05 - bankNorm * 0.58) * (p.surgeTimer > 0 ? 1.25 : 1.0);
-
-      let safety = 0;
-      while (this._wingAcc >= 1.0 && safety < 6) {
+      // Subtle edge spray + bold submerged lower-tail propulsion rooster-tail!
+      this._wingAcc += 22.0 * dt;
+      while (this._wingAcc >= 1.0) {
         this._wingAcc -= 1.0;
-        safety++;
-        this._emitWingSpraySide(this._tipL, -rightX, -rightZ, backX, backZ, p.speed, boostL, waveAmp, time);
-        this._emitWingSpraySide(this._tipR, rightX, rightZ, backX, backZ, p.speed, boostR, waveAmp, time);
+        if (tailSplashPos) this.emitTailSpray(tailSplashPos, sim);
+        this._emitWingSpraySide(this._tipL, -rightX, -rightZ, backX, backZ, p.speed, 0.72, waveAmp, time);
+        this._emitWingSpraySide(this._tipR, rightX, rightZ, backX, backZ, p.speed, 0.72, waveAmp, time);
       }
     } else {
       this._wingAcc = 0;
     }
 
-    // 2. Hull V-Wake Mist trailing symmetrically behind rider on the water surface
     if (p.surfContact > 0.18 && !p.inWater && p.speed > 3.5) {
-      const wakeRate = (24.0 + p.speed * 0.85) * p.surfContact;
-      this._wakeAcc += wakeRate * dt;
+      this._wakeAcc += (22.0 + p.speed * 0.7) * dt;
       const pal = this.palette;
-
       let safety = 0;
       while (this._wakeAcc >= 1.0 && safety < 4) {
         this._wakeAcc -= 1.0;
         safety++;
         const side = Math.random() > 0.5 ? 1.0 : -1.0;
-        const wx = p.x + backX * (1.8 + Math.random() * 1.1) + rightX * side * (0.4 + Math.random() * 0.75);
-        const wz = p.z + backZ * (1.8 + Math.random() * 1.1) + rightZ * side * (0.4 + Math.random() * 0.75);
+        const wx = p.x + backX * (2.6 + Math.random() * 1.4) + rightX * side * (0.45 + Math.random() * 0.8);
+        const wz = p.z + backZ * (2.6 + Math.random() * 1.4) + rightZ * side * (0.45 + Math.random() * 0.8);
         const wy = sampleWaveHeight(wx, wz, time, waveAmp) + 0.14;
-        const outSpd = (1.6 + Math.random() * 2.1) * side;
-        const t = Math.random();
-
+        const outSpd = (1.6 + Math.random() * 2.0) * side;
         this.wakeMist.spawn(
-          wx,
-          wy,
-          wz,
-          rightX * outSpd + backX * (1.2 + Math.random() * 1.5),
-          0.35 + Math.random() * 0.65,
-          rightZ * outSpd + backZ * (1.2 + Math.random() * 1.5),
-          1.15 + Math.random() * 0.95,
-          2.6 + Math.random() * 1.8,
-          0.85 + Math.random() * 0.65,
-          pal.mistAlpha * 0.58 * p.surfContact,
-          pal.wakeTint.r + (pal.wakeEdge.r - pal.wakeTint.r) * t,
-          pal.wakeTint.g + (pal.wakeEdge.g - pal.wakeTint.g) * t,
-          pal.wakeTint.b + (pal.wakeEdge.b - pal.wakeTint.b) * t,
-          0.45,
-          1.6,
-          (Math.random() - 0.5) * 1.1
+          wx, wy, wz,
+          rightX * outSpd + backX * 1.5, 0.4 + Math.random() * 0.5, rightZ * outSpd + backZ * 1.5,
+          1.2 + Math.random() * 0.9, 2.8 + Math.random() * 1.6, 0.85 + Math.random() * 0.6,
+          pal.mistAlpha * 0.62, pal.wakeTint.r, pal.wakeTint.g, pal.wakeTint.b, 0.45, 1.5, (Math.random() - 0.5)
         );
       }
     }
 
-    // 3. Underwater Rising Micro-Bubbles (around rider + wing wake while submerged)
     if (p.inWater) {
-      const bubbleRate = 48.0 + p.speed * 1.1;
-      this._bubbleAcc += bubbleRate * dt;
+      this._bubbleAcc += (44.0 + p.speed) * dt;
       const bt = this.palette.bubbleTint;
-
       let safety = 0;
       while (this._bubbleAcc >= 1.0 && safety < 5) {
         this._bubbleAcc -= 1.0;
         safety++;
-        const nearRider = Math.random() < 0.62;
-        const ox = nearRider ? (Math.random() - 0.5) * 3.8 : (Math.random() - 0.5) * 18.0;
-        const oy = nearRider ? (Math.random() - 0.5) * 1.4 : -2.6 + Math.random() * 3.0;
-        const oz = nearRider ? -1.5 - Math.random() * 4.5 : -4.0 - Math.random() * 18.0;
-
+        const ox = (Math.random() - 0.5) * 4.5;
+        const oy = (Math.random() - 0.5) * 1.6;
+        const oz = -1.2 - Math.random() * 5.0;
         this.bubbles.spawn(
-          p.x + rightX * ox + fwdX * (-oz),
-          Math.min(-0.22, p.y + oy),
-          p.z + rightZ * ox + fwdZ * (-oz),
-          (Math.random() - 0.5) * 1.2,
-          1.35 + Math.random() * 2.1,
-          (Math.random() - 0.5) * 1.2,
-          0.16 + Math.random() * 0.28,
-          0.08 + Math.random() * 0.14,
-          1.1 + Math.random() * 1.3,
-          0.56 + Math.random() * 0.34,
-          bt.r,
-          bt.g,
-          bt.b,
-          -0.65,
-          0.9,
-          (Math.random() - 0.5) * 0.8
+          p.x + rightX * ox + fwdX * (-oz), Math.min(-0.22, p.y + oy), p.z + rightZ * ox + fwdZ * (-oz),
+          (Math.random() - 0.5) * 1.2, 1.4 + Math.random() * 2.0, (Math.random() - 0.5) * 1.2,
+          0.18 + Math.random() * 0.25, 0.08 + Math.random() * 0.12, 1.0 + Math.random() * 1.1,
+          0.62, bt.r, bt.g, bt.b, -0.65, 0.9, (Math.random() - 0.5)
         );
       }
     }
 
-    // Auto-trigger massive Tulkun breach plumes when the whale erupts or slams back down
-    if (this._tulkunPlumeCooldown > 0) this._tulkunPlumeCooldown -= dt;
-    if (sim.tulkun) {
-      const ty = sim.tulkun.y;
-      const risingCross = this._prevTulkunY < 1.2 && ty >= 1.2;
-      const fallingCross = ty > -6.0 && this._prevTulkunY > 2.2 && ty <= 2.2;
-      if ((risingCross || fallingCross) && this._tulkunPlumeCooldown <= 0) {
-        this.emitSplash(sim.tulkun.x, 0.25, sim.tulkun.z, fallingCross ? 3.4 : 2.8);
-        this._tulkunPlumeCooldown = 1.6;
-      }
-      this._prevTulkunY = ty;
-    }
-
-    // 4. Lens droplet screen-edge state (spikes on dive exit / splash / blasting through spray)
+    const isAirborne = p.mode === "breaching";
     if (!p.inWater && this._prevInWater) {
       this._dropletImpulse = 1.0;
-      this.emitSplash(p.x, sampleWaveHeight(p.x, p.z, time, waveAmp) + 0.1, p.z, 1.45);
+      this.emitSplash(p.x, sampleWaveHeight(p.x, p.z, time, waveAmp) + 0.1, p.z, 1.55);
     } else if (p.inWater && !this._prevInWater) {
-      this.emitSplash(p.x, sampleWaveHeight(p.x, p.z, time, waveAmp) + 0.1, p.z, 1.25);
+      this.emitSplash(p.x, sampleWaveHeight(p.x, p.z, time, waveAmp) + 0.1, p.z, 1.3);
     }
-    if (!p.airborne && this._prevAirborne && !p.inWater) {
-      this._dropletImpulse = Math.max(this._dropletImpulse, 0.62);
+    if (!isAirborne && this._prevAirborne && !p.inWater) {
+      this._dropletImpulse = Math.max(this._dropletImpulse, 0.72);
     }
     this._prevInWater = p.inWater;
-    this._prevAirborne = p.airborne;
+    this._prevAirborne = isAirborne;
 
-    this._dropletImpulse = Math.max(0.0, this._dropletImpulse - dt * 0.62);
-    const stageSprayBias = this.stageId === "maelstrom" ? 0.26 : 0.16;
-    const speedSpray =
-      p.inWater || p.airborne
-        ? 0.0
-        : Math.max(0.0, (p.speed - 12.0) / 26.0) * p.surfContact * stageSprayBias + (p.surgeTimer > 0 ? 0.14 : 0.0);
-
+    this._dropletImpulse = Math.max(0.0, this._dropletImpulse - dt * 0.65);
+    const speedSpray = p.inWater || isAirborne ? 0.0 : Math.max(0.0, (p.speed - 12.0) / 26.0) * p.surfContact * 0.16;
     const targetDroplet = p.inWater ? 0.0 : Math.min(1.0, Math.max(this._dropletImpulse, speedSpray));
-    const lerpRate = targetDroplet > this._lensDropletAlpha ? 8.5 : 3.2;
-    this._lensDropletAlpha += (targetDroplet - this._lensDropletAlpha) * Math.min(1.0, dt * lerpRate);
+    this._lensDropletAlpha += (targetDroplet - this._lensDropletAlpha) * Math.min(1.0, dt * 4.5);
 
-    // 5. Step all particle pools & ambient plankton
     this.wingMist.step(dt, 0.12);
     this.wingDrops.step(dt, 0.08);
     this.wakeMist.step(dt, 0.18);
