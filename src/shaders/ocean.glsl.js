@@ -129,18 +129,19 @@ float sampleIslandShoreDist(vec2 xz) {
   return minD;
 }
 
-// Smooth radial seabed depth + shallow shoaling around every island!
+// Smooth radial seabed depth: crystal turquoise shallow lagoon around island -> deep sapphire sea beyond reef!
 float sampleSeabedDepth(vec2 xz, float shoreDist) {
   float r = length(xz);
   float ridge =
     sin(xz.x * 0.048 + xz.y * 0.036) * 1.15 +
     cos(xz.x * 0.095 - xz.y * 0.072) * 0.55 +
     sin(xz.y * 0.024) * 0.85;
-  float bedY = uSeabedDepth + ridge - max(0.0, r - 140.0) * 0.035;
+  float outerDrop = max(0.0, r - 115.0) * 0.16;
+  float bedY = uSeabedDepth + ridge - outerDrop;
   float baseDepth = max(0.45, vWaveHeight - bedY);
-  // Shallow sandbar shelf slopes smoothly up toward each island shore
-  float islandShelf = smoothstep(-1.0, 18.0, shoreDist);
-  return mix(0.35, baseDepth, 0.15 + 0.85 * islandShelf);
+  // Shallow sandbar shelf slopes smoothly up toward the sandy island shore
+  float islandShelf = smoothstep(-1.0, 24.0, shoreDist);
+  return mix(0.32, baseDepth, 0.12 + 0.88 * islandShelf);
 }
 
 // Dual wave-interference caustic web

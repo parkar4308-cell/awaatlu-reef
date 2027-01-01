@@ -16,53 +16,52 @@ function mulberry32(seed) {
   };
 }
 
-function buildIslands(seed, count, arenaRadius) {
-  // Single hero tropical island framed cleanly in the lagoon — open ocean horizon all around!
+function buildIslands() {
+  // Single lush sandy tropical home island framed cleanly in the shallow turquoise lagoon!
   return [
     {
-      x: -58,
-      z: -122,
+      x: -72,
+      z: -145,
       variant: 1,
-      radius: 21,
-      scale: 1.12,
-      rotY: 2.1,
+      radius: 26,
+      scale: 1.0,
+      rotY: 1.8,
       hasBeach: true,
     },
   ];
 }
 
 function buildArches() {
-  // Clean open horizon — no dark cliff arches cluttering the ocean
   return [];
 }
 
 function buildCorals(seed, count, arenaRadius, islands) {
   const rng = mulberry32(seed);
   const out = [];
-  const hero = islands[0] || { x: -58, z: -122, radius: 21 };
+  const hero = islands[0] || { x: -72, z: -145, radius: 26 };
 
-  // Dense reef ring surrounding the hero island + shallow coral patches across the lagoon
+  // 1. Inner coral reef halo surrounding the sandy home island (radius 30m -> 64m)
+  // 2. Outer barrier reef ring marking the boundary between the turquoise lagoon & deep sapphire sea!
   for (let i = 0; i < count; i++) {
     let x, z;
-    if (i < Math.floor(count * 0.55)) {
-      // Reef ring tightly encircling the island (radius 25m -> 68m)
+    if (i < Math.floor(count * 0.45)) {
       const ang = rng() * Math.PI * 2;
-      const dist = hero.radius + 5 + rng() * 44;
+      const dist = hero.radius + 5 + rng() * 34;
       x = hero.x + Math.cos(ang) * dist;
       z = hero.z + Math.sin(ang) * dist;
     } else {
-      // Outer lagoon coral patches beneath the player's path
-      const ang = rng() * Math.PI * 2;
-      const dist = 16 + Math.pow(rng(), 0.72) * (arenaRadius - 60);
+      // Barrier reef boundary ring around the lagoon (radius ~135m - 175m)
+      const ang = (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.25;
+      const dist = 138 + rng() * 36;
       x = Math.cos(ang) * dist;
       z = Math.sin(ang) * dist;
     }
-    if (Math.hypot(x - hero.x, z - hero.z) < hero.radius + 2.0) continue;
+    if (Math.hypot(x - hero.x, z - hero.z) < hero.radius + 4.0) continue;
     out.push({
       x: Math.round(x * 10) / 10,
       z: Math.round(z * 10) / 10,
       kind: i % 3,
-      scale: 0.85 + rng() * 1.1,
+      scale: 0.95 + rng() * 1.15,
       rotY: rng() * Math.PI * 2,
     });
   }
@@ -97,7 +96,7 @@ function buildSchools(seed, schoolCount, totalFish) {
 }
 
 function makeStage(cfg) {
-  const islands = buildIslands(cfg.seed, cfg.islandCount, cfg.arenaRadius);
+  const islands = buildIslands();
   const arches = buildArches();
   const corals = buildCorals(cfg.seed + 53, cfg.coralCount, cfg.arenaRadius, islands);
   const schools = buildSchools(cfg.seed + 97, 6, cfg.fishCount);
@@ -125,7 +124,7 @@ export const HUNT_STAGES = {
     arenaRadius: 270,
     islandCount: 1,
     archCount: 0,
-    coralCount: 110,
+    coralCount: 120,
     fishCount: 24,
     fishTarget: 5,
     startX: 0,
@@ -133,10 +132,11 @@ export const HUNT_STAGES = {
     startYaw: 0,
     hasAkula: false,
     hasTulkun: true,
-    tulkunPos: { x: 108, z: -168 },
+    tulkunPos: { x: 118, z: -168 },
     boatSpecs: [
-      { kind: "picador", cx: 8, cz: -56, rx: 32, rz: 18, phase: 0.35, speed: 0.16 },
-      { kind: "picador", cx: -38, cz: -102, rx: 28, rz: 24, phase: 2.1, speed: -0.14 },
+      // Patrol cleanly in open deep water — zero island intersection!
+      { kind: "picador", cx: 28, cz: -64, rx: 30, rz: 18, phase: 0.35, speed: 0.16 },
+      { kind: "picador", cx: 74, cz: -108, rx: 28, rz: 24, phase: 2.1, speed: -0.14 },
     ],
   }),
   maelstrom: makeStage({
@@ -151,7 +151,7 @@ export const HUNT_STAGES = {
     arenaRadius: 295,
     islandCount: 1,
     archCount: 0,
-    coralCount: 105,
+    coralCount: 115,
     fishCount: 24,
     fishTarget: 6,
     startX: 0,
@@ -159,12 +159,12 @@ export const HUNT_STAGES = {
     startYaw: 0,
     hasAkula: false,
     hasTulkun: true,
-    tulkunPos: { x: -125, z: -175 },
+    tulkunPos: { x: 132, z: -175 },
     boatSpecs: [
-      { kind: "picador", cx: 14, cz: -54, rx: 30, rz: 18, phase: 0.1, speed: 0.20 },
-      { kind: "matador", cx: -28, cz: -98, rx: 42, rz: 26, phase: 1.8, speed: 0.12 },
-      { kind: "picador", cx: 68, cz: -84, rx: 26, rz: 22, phase: 3.6, speed: -0.19 },
-      { kind: "matador", cx: -76, cz: 36, rx: 38, rz: 28, phase: 5.0, speed: -0.11 },
+      { kind: "picador", cx: 28, cz: -60, rx: 28, rz: 18, phase: 0.1, speed: 0.20 },
+      { kind: "matador", cx: 76, cz: -106, rx: 34, rz: 24, phase: 1.8, speed: 0.12 },
+      { kind: "picador", cx: 88, cz: -24, rx: 26, rz: 22, phase: 3.6, speed: -0.19 },
+      { kind: "matador", cx: -48, cz: 58, rx: 36, rz: 26, phase: 5.0, speed: -0.11 },
     ],
   }),
   ancestors: makeStage({
@@ -179,7 +179,7 @@ export const HUNT_STAGES = {
     arenaRadius: 310,
     islandCount: 1,
     archCount: 0,
-    coralCount: 120,
+    coralCount: 125,
     fishCount: 26,
     fishTarget: 7,
     startX: 0,
@@ -187,13 +187,13 @@ export const HUNT_STAGES = {
     startYaw: 0,
     hasAkula: true,
     hasTulkun: true,
-    tulkunPos: { x: 96, z: -182 },
+    tulkunPos: { x: 115, z: -182 },
     boatSpecs: [
-      { kind: "picador", cx: 10, cz: -52, rx: 30, rz: 18, phase: 0.4, speed: 0.21 },
-      { kind: "matador", cx: -32, cz: -104, rx: 44, rz: 28, phase: 1.5, speed: 0.13 },
-      { kind: "picador", cx: 74, cz: -72, rx: 32, rz: 24, phase: 2.9, speed: -0.18 },
-      { kind: "matador", cx: -68, cz: 46, rx: 42, rz: 30, phase: 4.1, speed: -0.12 },
-      { kind: "picador", cx: 34, cz: 76, rx: 28, rz: 22, phase: 5.2, speed: 0.20 },
+      { kind: "picador", cx: 26, cz: -58, rx: 28, rz: 18, phase: 0.4, speed: 0.21 },
+      { kind: "matador", cx: 78, cz: -108, rx: 34, rz: 24, phase: 1.5, speed: 0.13 },
+      { kind: "picador", cx: 84, cz: -28, rx: 28, rz: 22, phase: 2.9, speed: -0.18 },
+      { kind: "matador", cx: -42, cz: 62, rx: 38, rz: 26, phase: 4.1, speed: -0.12 },
+      { kind: "picador", cx: 44, cz: 78, rx: 28, rz: 22, phase: 5.2, speed: 0.20 },
     ],
   }),
   endless: makeStage({
@@ -208,7 +208,7 @@ export const HUNT_STAGES = {
     arenaRadius: 300,
     islandCount: 1,
     archCount: 0,
-    coralCount: 110,
+    coralCount: 120,
     fishCount: 28,
     fishTarget: 5,
     startX: 0,
@@ -216,11 +216,11 @@ export const HUNT_STAGES = {
     startYaw: 0,
     hasAkula: true,
     hasTulkun: true,
-    tulkunPos: { x: 112, z: -172 },
+    tulkunPos: { x: 122, z: -172 },
     boatSpecs: [
-      { kind: "picador", cx: 12, cz: -56, rx: 32, rz: 20, phase: 0.2, speed: 0.19 },
-      { kind: "matador", cx: -34, cz: -106, rx: 40, rz: 26, phase: 2.0, speed: 0.13 },
-      { kind: "picador", cx: 72, cz: 18, rx: 32, rz: 26, phase: 3.9, speed: -0.17 },
+      { kind: "picador", cx: 28, cz: -62, rx: 30, rz: 20, phase: 0.2, speed: 0.19 },
+      { kind: "matador", cx: 76, cz: -108, rx: 34, rz: 24, phase: 2.0, speed: 0.13 },
+      { kind: "picador", cx: 74, cz: 22, rx: 30, rz: 24, phase: 3.9, speed: -0.17 },
     ],
   }),
 };

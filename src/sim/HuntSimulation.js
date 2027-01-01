@@ -838,6 +838,17 @@ export class HuntSimulation {
         b.x = b.cx + Math.cos(b.orbitPhase) * b.rx;
         b.z = b.cz + Math.sin(b.orbitPhase) * b.rz;
       }
+      // Guarantee boats never intersect the sandy island or shallow beach!
+      for (const isl of this.stage.islands) {
+        const bdx = b.x - isl.x;
+        const bdz = b.z - isl.z;
+        const bdist = Math.hypot(bdx, bdz);
+        const minClear = isl.radius + b.radius + 10.0;
+        if (bdist < minClear && bdist > 0.001) {
+          b.x = isl.x + (bdx / bdist) * minClear;
+          b.z = isl.z + (bdz / bdist) * minClear;
+        }
+      }
       b.vx = (b.x - prevX) / Math.max(dt, 0.008);
       b.vz = (b.z - prevZ) / Math.max(dt, 0.008);
       if (Math.hypot(b.vx, b.vz) > 0.25) {
