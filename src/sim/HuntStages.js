@@ -95,6 +95,10 @@ function buildArches(seed, count, islands) {
       z: ok ? p.z : p.z + (rng() - 0.5) * 40,
       rotY: p.rotY,
       scale: p.scale,
+      pillarOffset: 10.5 * p.scale,
+      pillarRadius: 4.8 * p.scale,
+      spanHeight: 11.8 * p.scale,
+      spanThickness: 3.6 * p.scale,
     });
   }
   return arches;
@@ -110,7 +114,7 @@ function buildCorals(seed, count, arenaRadius, islands) {
     const z = Math.sin(ang) * dist;
     let onDry = false;
     for (const isl of islands) {
-      if (Math.hypot(x - isl.x, z - isl.z) < isl.radius * 0.78) {
+      if (Math.hypot(x - isl.x, z - isl.z) < isl.radius * 0.85) {
         onDry = true;
         break;
       }
@@ -130,7 +134,7 @@ function buildCorals(seed, count, arenaRadius, islands) {
 function buildSchools(seed, schoolCount, totalFish) {
   const rng = mulberry32(seed);
   const centers = [
-    { x: -12, z: -28 }, // Directly beneath starting vista so crystal shallow water shows fish!
+    { x: -12, z: -28 },
     { x: 24, z: -56 },
     { x: -46, z: -64 },
     { x: 58, z: 22 },
@@ -174,9 +178,9 @@ export const HUNT_STAGES = {
   metkayina: makeStage({
     id: "metkayina",
     num: 1,
-    name: "Metkayina Reef Ambush",
-    subtitle: "Golden Lagoon · Hunt Reef Fish & Sink 2 RDA Skiffs",
-    tag: "Golden Lagoon",
+    name: "Golden Shallows",
+    subtitle: "Sunlit Atoll · Spear 5 Reef Fish & Sink 2 Grayhook Skiffs",
+    tag: "Golden Shallows",
     seed: 101,
     waveAmp: 0.56,
     seabedDepth: -5.4,
@@ -200,9 +204,9 @@ export const HUNT_STAGES = {
   maelstrom: makeStage({
     id: "maelstrom",
     num: 2,
-    name: "Storm Surge Raid",
-    subtitle: "Squall Seas · 2 Skiffs & 2 Armored Matador Gunboats",
-    tag: "Storm Squall",
+    name: "Storm Reef",
+    subtitle: "Squall Seas · 2 Skiffs & 2 Gaff-Class Harpoon Gunboats",
+    tag: "Storm Reef",
     seed: 207,
     waveAmp: 1.12,
     seabedDepth: -6.4,
@@ -228,9 +232,9 @@ export const HUNT_STAGES = {
   ancestors: makeStage({
     id: "ancestors",
     num: 3,
-    name: "Bay of Ancestors",
-    subtitle: "Biolume Night · 3 Skiffs, 2 Matadors & Apex Akula",
-    tag: "Biolume Night",
+    name: "Glowtide Night",
+    subtitle: "Biolume Lagoon · 3 Skiffs, 2 Gunboats & Reef Stalker",
+    tag: "Glowtide Night",
     seed: 313,
     waveAmp: 0.72,
     seabedDepth: -6.8,
@@ -257,8 +261,8 @@ export const HUNT_STAGES = {
   endless: makeStage({
     id: "endless",
     num: 4,
-    name: "Endless Reef Hunt",
-    subtitle: "Escalating Whaler Waves & Infinite Fish Harvest",
+    name: "Endless Tide",
+    subtitle: "Escalating Grayhook Waves & Infinite Reef Harvest",
     tag: "Endless",
     seed: 419,
     waveAmp: 0.76,

@@ -211,6 +211,9 @@ export class ReefCamera {
       this._currentUp.copy(this._worldUp);
     }
 
+    // Resolve camera collision against islands, arch pillars, and whale so camera NEVER clips inside geometry!
+    this._resolveCollision(this.camera.position, sim);
+
     // Subtle impact screen-shake on explosions & hits
     if (this._shake > 0.01) {
       const s = this._shake * 0.28;
@@ -224,5 +227,45 @@ export class ReefCamera {
     }
     this.camera.up.copy(this._currentUp);
     this.camera.lookAt(this._currentTarget);
+  }
+
+  _resolveCollision(camPos, sim) {
+    if (!sim || !sim.stage) return;
+    const pushOut = (cx, cz, minR) => {
+      const dx = camPos.x - cx;
+      const dz = camPos.z - cz;
+      const dist = Math.hypot(dx, dz);
+      if (dist < minR) {
+        const nx = dist > 0.001 ? dx / dist : 1;
+        const nz = dist > 0.001 ? dz / dist : 0;
+        camPos.x = cx + nx * (minR + 0.15);
+        camPos.z = cz + nz * (minR + 0.15);
+      }
+    };
+    for (const isl of sim.stage.islands || []) {
+      pushOut(isl.x, isl.z, isl.radius + 2.4);
+    }
+    for (const a of sim.stage.arches || []) {
+      const off = a.pillarOffset || 10.5 * a.scale;
+      const pRad = (a.pillarRadius || 4.8 * a.scale) + 1.8;
+      const c = Math.cos(a.rotY);
+      const s = Math.sin(a.rotY);
+      pushOut(a.x - c * off, a.z + s * off, pRad);
+      pushOut(a.x + c * off, a.z - s * off, pRad);
+    }
+    if (sim.tulkun && sim.tulkun.active) {
+      const dx = camPos.x - sim.tulkun.x;
+      const dy = camPos.y - sim.tulkun.y;
+      const dz = camPos.z - sim.tulkun.z;
+      const d = Math.hypot(dx, dy * 1.3, dz);
+      const minR = (sim.tulkun.radius || 9.0) + 1.6;
+      if (d < minR && d > 0.001) {
+        const p = minR - d;
+        camPos.x += (dx / d) * p;
+        camPos.z += (dz / d) * p;
+      }
+    }
+    const bedY = sampleSeabedY(camPos.x, camPos.z, sim.stage.seabedDepth || -5.6);
+    if (camPos.y < bedY + 0.7) camPos.y = bedY + 0.7;
   }
 }

@@ -349,29 +349,45 @@ export class WildlifeRig {
     const r = this.skim.rest;
     const phase = p.swimCycle || time * 8.5;
 
-    // 1. Pectoral & Pelvic Wings — TAUT HORIZONTAL GLIDE while skimming (NO bird-flapping!),
-    //    tucked sleekly back underwater, flared heroically wide during breach leap!
-    const skimFoldY = 0.0;
-    const uwFoldY = 0.68;      // sleek hydrofoil fold back
-    const brSpreadY = -0.14;   // slightly forward swept heroic flare
-    const wingY = skimFoldY + (uwFoldY - skimFoldY) * this._wingBlendUW + (brSpreadY - skimFoldY) * this._wingBlendBreach;
-    const wingDihedralZ =
-      0.04 * (1 - this._wingBlendUW) +
-      (-0.18) * this._wingBlendUW +
-      0.24 * this._wingBlendBreach +
-      Math.sin(time * 3.8) * 0.025; // subtle living trim, NOT flapping!
+    // 1. Pectoral & Pelvic Wings — living manta/flying-fish biomechanics:
+    //    - Skimming: taut ground-effect hydrofoil with subtle rhythmic ripple + asymmetric turn banking flex
+    //    - Underwater: wings swept sleekly back & tucked downward with undulating stroke
+    //    - Breaching: powerful wide wing-flare & downstroke flap!
+    const skimFoldY = 0.04;
+    const uwFoldY = 0.76;
+    const brSpreadY = -0.18;
+    const wingY =
+      skimFoldY +
+      (uwFoldY - skimFoldY) * this._wingBlendUW +
+      (brSpreadY - skimFoldY) * this._wingBlendBreach;
+
+    const breachFlap = Math.sin(time * 7.8) * 0.34 * this._wingBlendBreach;
+    const uwStroke = Math.sin(phase * 0.65) * 0.14 * this._wingBlendUW;
+    const skimRipple = Math.sin(time * 4.5) * 0.05 * (1 - this._wingBlendUW) * (1 - this._wingBlendBreach);
+    const bankFlex = clamp(p.roll || 0, -0.5, 0.5) * 0.32;
+
+    const baseDihedral =
+      0.05 * (1 - this._wingBlendUW) +
+      (-0.24) * this._wingBlendUW +
+      0.18 * this._wingBlendBreach +
+      breachFlap +
+      uwStroke +
+      skimRipple;
+
+    const pitchWaveL = Math.cos(time * 7.8) * 0.14 * this._wingBlendBreach + Math.cos(phase * 0.65) * 0.08 * this._wingBlendUW;
+    const pitchWaveR = pitchWaveL;
 
     if (n.WingL && r.WingL) {
-      n.WingL.rotation.set(r.WingL.rx, r.WingL.ry + wingY, r.WingL.rz - wingDihedralZ);
+      n.WingL.rotation.set(r.WingL.rx + pitchWaveL, r.WingL.ry + wingY, r.WingL.rz - (baseDihedral - bankFlex));
     }
     if (n.WingR && r.WingR) {
-      n.WingR.rotation.set(r.WingR.rx, r.WingR.ry - wingY, r.WingR.rz + wingDihedralZ);
+      n.WingR.rotation.set(r.WingR.rx + pitchWaveR, r.WingR.ry - wingY, r.WingR.rz + (baseDihedral + bankFlex));
     }
     if (n.PelvicL && r.PelvicL) {
-      n.PelvicL.rotation.set(r.PelvicL.rx, r.PelvicL.ry + wingY * 0.65, r.PelvicL.rz - wingDihedralZ * 0.45);
+      n.PelvicL.rotation.set(r.PelvicL.rx, r.PelvicL.ry + wingY * 0.65, r.PelvicL.rz - (baseDihedral * 0.48 - bankFlex * 0.4));
     }
     if (n.PelvicR && r.PelvicR) {
-      n.PelvicR.rotation.set(r.PelvicR.rx, r.PelvicR.ry - wingY * 0.65, r.PelvicR.rz + wingDihedralZ * 0.45);
+      n.PelvicR.rotation.set(r.PelvicR.rx, r.PelvicR.ry - wingY * 0.65, r.PelvicR.rz + (baseDihedral * 0.48 + bankFlex * 0.4));
     }
 
     // 2. Authentic 3-Joint Lateral Swimming Tail S-Wave (PROPULSION IN WATER!)

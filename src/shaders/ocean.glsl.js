@@ -110,14 +110,14 @@ float fbm2(vec2 p) {
   return v;
 }
 
-// Mirror of sampleSeabedY in src/sim/WaveField.js
+// Mirror of sampleSeabedY in src/sim/WaveField.js (smooth radial, zero rectangular creases!)
 float sampleSeabedDepth(vec2 xz) {
-  float channel = abs(xz.x) * 0.025;
+  float r = length(xz);
   float ridge =
-    sin(xz.x * 0.065 + xz.y * 0.042) * 1.45 +
-    cos(xz.x * 0.13 - xz.y * 0.085) * 0.72 +
-    sin(xz.y * 0.024) * 1.1;
-  float bedY = uSeabedDepth + ridge + min(3.2, channel * 2.4) * 0.35 - max(0.0, abs(xz.x) - 55.0) * 0.08;
+    sin(xz.x * 0.048 + xz.y * 0.036) * 1.15 +
+    cos(xz.x * 0.095 - xz.y * 0.072) * 0.55 +
+    sin(xz.y * 0.024) * 0.85;
+  float bedY = uSeabedDepth + ridge - max(0.0, r - 140.0) * 0.035;
   return max(0.6, vWaveHeight - bedY);
 }
 

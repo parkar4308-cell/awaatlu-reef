@@ -105,6 +105,8 @@ export class HuntSimulation {
       hitFlash: 0,
       invulnTimer: 0,
       breachCooldown: 0,
+      breachSlowTimer: 0,
+      breachSlowUsed: false,
       diveIntent: false,
       aiming: false,
       fishCaught: 0,
@@ -129,15 +131,15 @@ export class HuntSimulation {
     this.stuckProjectiles = [];
     this.flyingGunners = [];
 
-    // Apex Akula shark (Stage 3 & Endless)
+    // Apex Reef Stalker (Stage 3 & Endless)
     this.akula = this.stage.hasAkula
       ? { active: true, x: 42, y: -3.2, z: -78, yaw: 0.9, speed: 12, hp: 140, stunTimer: 0, attackCooldown: 4.5, phase: 0 }
       : { active: false, x: 999, y: -4, z: 999, yaw: 0, speed: 0, hp: 0, stunTimer: 0, attackCooldown: 0, phase: 0 };
 
-    // Distant ambient Tulkun whale
+    // Distant ambient Lantern Whale (always swimming IN the water, never floating!)
     this.tulkun = this.stage.hasTulkun
-      ? { active: true, x: this.stage.tulkunPos.x, y: -1.8, z: this.stage.tulkunPos.z, yaw: -0.6, phase: 0 }
-      : { active: false, x: 999, y: -4, z: 999, yaw: 0, phase: 0 };
+      ? { active: true, x: this.stage.tulkunPos.x, y: -3.2, z: this.stage.tulkunPos.z, yaw: -0.6, phase: 0, radius: 9.0 }
+      : { active: false, x: 999, y: -4, z: 999, yaw: 0, phase: 0, radius: 9.0 };
   }
 
   _createBoat(spec) {
@@ -301,7 +303,7 @@ export class HuntSimulation {
         consider("boat_part", b.id, pt.key, pt.label, wp.x, wp.y, wp.z, b.vx, 0, b.vz, bonus, pt.radius, pt.hp, pt.maxHp);
       }
       // Also allow locking hull center
-      consider("boat_hull", b.id, "hull", b.kind === "matador" ? "MATADOR" : "PICADOR", b.x, b.y + 1.5, b.z, b.vx, 0, b.vz, 0.2, b.radius * 0.7, b.hp, b.maxHp);
+      consider("boat_hull", b.id, "hull", b.kind === "matador" ? "GAFF GUNBOAT" : "GRAYHOOK SKIFF", b.x, b.y + 1.5, b.z, b.vx, 0, b.vz, 0.2, b.radius * 0.7, b.hp, b.maxHp);
     }
 
     for (const f of this.fish) {
@@ -312,7 +314,7 @@ export class HuntSimulation {
     }
 
     if (this.akula.active && this.akula.hp > 0) {
-      consider("akula", 0, "akula", "AKULA", this.akula.x, this.akula.y + 0.5, this.akula.z, 0, 0, 0, 1.0, 2.8, this.akula.hp, 140);
+      consider("akula", 0, "akula", "REEF STALKER", this.akula.x, this.akula.y + 0.5, this.akula.z, 0, 0, 0, 1.0, 2.8, this.akula.hp, 140);
     }
 
     return best;
@@ -376,21 +378,47 @@ export class HuntSimulation {
       p.weapon = input.weapon;
     }
 
-    // Hunter Focus bullet-time: auto-engages while airborne near a boat OR manual aim while breaching/focused!
+    // Hunter Focus bullet-time: crisp, capped 1.2s real-time slow-mo window while breaching,
+    // cancellable by pressing Space again (input.jumpCancel) or firing when timer is past 0.45s!
+    if (p.mode !== "breaching") {
+      p.breachSlowTimer = 0;
+      p.breachSlowUsed = false;
+    }
+    if (input.jumpCancel && p.breachSlowTimer > 0) {
+      p.breachSlowTimer = 0;
+      p.breachSlowUsed = true;
+    }
     const nearBoat = this.boats.some(
       (b) => (b.state === "patrol" || b.state === "burning") && Math.hypot(b.x - p.x, b.z - p.z) < 95
     );
+    if (
+      p.mode === "breaching" &&
+      !p.breachSlowUsed &&
+      p.breachSlowTimer <= 0 &&
+      p.vy < 12.0 &&
+      p.y > 2.2 &&
+      (input.aim || nearBoat) &&
+      p.focus >= 18
+    ) {
+      p.breachSlowTimer = 1.2;
+      p.breachSlowUsed = true;
+      p.focus = Math.max(0, p.focus - 22);
+    }
+    if (p.breachSlowTimer > 0) {
+      p.breachSlowTimer = Math.max(0, p.breachSlowTimer - realDt);
+    }
     const wantsFocus = Boolean(
-      (p.mode === "breaching" && (input.aim || nearBoat) && p.focus > 4) ||
-      (input.focus && p.focus > 8)
+      p.breachSlowTimer > 0 || (input.focus && p.focus > 8)
     );
     this.focusActive = wantsFocus;
     if (this.focusActive) {
-      this.timeScale += (0.32 - this.timeScale) * Math.min(1, realDt * 12);
-      p.focus = Math.max(0, p.focus - realDt * 18.0);
+      this.timeScale += (0.36 - this.timeScale) * Math.min(1, realDt * 14);
+      if (input.focus && p.breachSlowTimer <= 0) {
+        p.focus = Math.max(0, p.focus - realDt * 24.0);
+      }
     } else {
-      this.timeScale += (1.0 - this.timeScale) * Math.min(1, realDt * 10);
-      p.focus = Math.min(p.maxFocus, p.focus + realDt * (p.mode === "skimming" ? 8.5 : 5.0));
+      this.timeScale += (1.0 - this.timeScale) * Math.min(1, realDt * 14);
+      p.focus = Math.min(p.maxFocus, p.focus + realDt * (p.mode === "skimming" ? 11.0 : 6.0));
     }
 
     // Physics runs at slowed timeScale while player camera/aim stays silky real-time responsive!
@@ -405,7 +433,7 @@ export class HuntSimulation {
     p.comboTimer = Math.max(0, p.comboTimer - dt);
     if (p.comboTimer <= 0) p.combo = 0;
 
-    // 360° steering & independent aim deltas (keeps mouse/touch razor-crisp even in slow-mo!)
+    // 360° steering & independent aim deltas (snappy, responsive skimwing carving!)
     const steer = clamp(input.steer || 0, -1, 1);
     const throttle = clamp(input.throttle !== undefined ? input.throttle : 0, -1, 1);
     const aimYawDelta = input.aimYawDelta || 0;
@@ -415,16 +443,21 @@ export class HuntSimulation {
     if (p.aiming || this.focusActive) {
       p.aimYaw = wrapAngle(p.aimYaw + aimYawDelta);
       p.aimPitch = clamp(p.aimPitch + aimPitchDelta, -0.78, 0.72);
-      // Gently turn mount toward aim while skimming/diving
-      if (p.mode !== "breaching") {
+      // Also allow A/D carving while in breach slow-mo or aiming
+      const airTurn = p.mode === "breaching" ? 1.45 : 2.1;
+      if (Math.abs(steer) > 0.01) {
+        p.yawVel = -steer * airTurn;
+        p.yaw = wrapAngle(p.yaw + p.yawVel * realDt);
+        p.aimYaw = wrapAngle(p.aimYaw + p.yawVel * realDt * 0.75);
+      } else if (p.mode !== "breaching") {
         const diff = wrapAngle(p.aimYaw - p.yaw);
-        p.yaw = wrapAngle(p.yaw + diff * Math.min(1, realDt * 3.2));
+        p.yaw = wrapAngle(p.yaw + diff * Math.min(1, realDt * 3.8));
       }
     } else {
-      const turnRate = p.mode === "underwater" ? 2.1 : p.mode === "breaching" ? 1.1 : 1.95;
+      const turnRate = p.mode === "underwater" ? 2.55 : p.mode === "breaching" ? 1.85 : 2.65;
       p.yawVel = -steer * turnRate;
       p.yaw = wrapAngle(p.yaw + p.yawVel * realDt + aimYawDelta);
-      p.aimYaw = wrapAngle(p.aimYaw + wrapAngle(p.yaw - p.aimYaw) * Math.min(1, realDt * 12.0));
+      p.aimYaw = wrapAngle(p.aimYaw + wrapAngle(p.yaw - p.aimYaw) * Math.min(1, realDt * 14.0));
       p.aimPitch = clamp(p.aimPitch + aimPitchDelta, -0.68, 0.62);
       if (Math.abs(aimPitchDelta) < 0.0001) {
         p.aimPitch += (0 - p.aimPitch) * Math.min(1, realDt * 2.5);
@@ -432,103 +465,127 @@ export class HuntSimulation {
     }
 
     // Desired speed & roll banking
-    const targetRoll = clamp(steer * (p.mode === "breaching" ? 0.25 : 0.42), -0.45, 0.45);
-    p.roll += (targetRoll - p.roll) * Math.min(1, realDt * 7.0);
+    const targetRoll = clamp(steer * (p.mode === "breaching" ? 0.34 : 0.48), -0.52, 0.52);
+    p.roll += (targetRoll - p.roll) * Math.min(1, realDt * 9.0);
 
     const waveY = sampleWaveHeight(p.x, p.z, this.time, this.stage.waveAmp);
     const seabedY = sampleSeabedY(p.x, p.z, this.stage.seabedDepth);
 
-    // Handle Dive / Breach transitions
+    // Handle Dive / Breach transitions (E toggles underwater <-> surface cleanly!)
+    const toggleDive = Boolean(input.toggleDive);
     const wantDive = Boolean(input.dive);
     const wantBreach = Boolean(input.jump || input.breach);
 
     if (p.mode === "skimming") {
-      const baseSpeed = 23.0 + throttle * 6.5;
-      p.speed += (clamp(baseSpeed, 12.0, 31.0) - p.speed) * Math.min(1, dt * 4.5);
+      const baseSpeed = 24.5 + throttle * 7.0;
+      p.speed += (clamp(baseSpeed, 13.0, 33.0) - p.speed) * Math.min(1, dt * 5.0);
       p.vx = -Math.sin(p.yaw) * p.speed;
       p.vz = -Math.cos(p.yaw) * p.speed;
       p.x += p.vx * dt;
       p.z += p.vz * dt;
       const ny = sampleWaveHeight(p.x, p.z, this.time, this.stage.waveAmp);
-      // Authentic Avatar waterline seating: belly & lower tail sit IN the water!
-      p.y = ny + 0.06;
+      // Skimwing rides cleanly at waterline (raised slightly so tail fluke stays cleanly sculpted, not clipping flat plane)
+      p.y = ny + 0.32;
       p.vy = (ny - waveY) / Math.max(dt, 0.008);
-      p.pitch = clamp((ny - waveY) * 0.25, -0.22, 0.22);
+      p.pitch = clamp((ny - waveY) * 0.22, -0.20, 0.20);
       p.inWater = false;
       p.surfContact = 1.0;
       p.breath = Math.min(p.maxBreath, p.breath + realDt * 9.0);
 
-      if (wantDive) {
+      if (toggleDive || wantDive) {
         p.mode = "underwater";
         p.vy = -8.5;
-        p.y = ny - 0.85;
+        p.y = ny - 0.95;
         p.inWater = true;
         p.surfContact = 0.0;
         this._emit({ type: "dive_enter", x: p.x, y: ny, z: p.z });
       } else if (wantBreach && p.breachCooldown <= 0) {
         p.mode = "breaching";
-        p.vy = 19.6; // Launches ~14.5m high above the sea with gravity 13.2!
-        p.y = ny + 0.5;
+        p.vy = 18.8; // Crisp ~11.4m breach arc with gravity 15.5
+        p.y = ny + 0.65;
         p.breachPeakY = p.y;
         p.surfContact = 0.0;
-        p.breachCooldown = 0.65;
+        p.breachCooldown = 0.55;
+        p.breachSlowTimer = 0;
+        p.breachSlowUsed = false;
         this._emit({ type: "jump", x: p.x, y: ny, z: p.z });
       }
     } else if (p.mode === "underwater") {
-      const baseSpeed = 19.5 + throttle * 5.0;
-      p.speed += (clamp(baseSpeed, 11.0, 26.0) - p.speed) * Math.min(1, dt * 4.0);
-      const divePitchTarget = wantBreach ? 0.52 : wantDive ? -0.34 : clamp(p.aimPitch * 0.65, -0.35, 0.42);
-      p.pitch += (divePitchTarget - p.pitch) * Math.min(1, realDt * 5.5);
-      p.vx = -Math.sin(p.yaw) * Math.cos(p.pitch) * p.speed;
-      p.vz = -Math.cos(p.yaw) * Math.cos(p.pitch) * p.speed;
-      p.vy = Math.sin(p.pitch) * p.speed + (wantBreach ? 10.5 : wantDive ? -2.2 : 0);
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-      p.y = Math.max(seabedY + 1.15, p.y);
-      p.inWater = true;
-      p.surfContact = 0.0;
-      p.breath = Math.max(0, p.breath - dt * 1.0);
+      const baseSpeed = 20.5 + throttle * 5.5;
+      p.speed += (clamp(baseSpeed, 11.0, 27.0) - p.speed) * Math.min(1, dt * 4.5);
 
-      if (p.breath <= 0) {
-        // Gentle forced surfacing so player never unfairly soft-locks
-        p.vy = Math.max(p.vy, 7.5);
-      }
+      // Tapping E while underwater surfaces smoothly WITHOUT forcing a breach!
+      if (toggleDive) {
+        const ny = sampleWaveHeight(p.x, p.z, this.time, this.stage.waveAmp);
+        p.mode = "skimming";
+        p.y = ny + 0.32;
+        p.vy = 0;
+        p.pitch = 0;
+        p.inWater = false;
+        p.surfContact = 1.0;
+        this._emit({ type: "dive_exit", x: p.x, y: ny, z: p.z });
+      } else {
+        const divePitchTarget = wantBreach ? 0.54 : wantDive ? -0.34 : clamp(p.aimPitch * 0.65, -0.35, 0.42);
+        p.pitch += (divePitchTarget - p.pitch) * Math.min(1, realDt * 6.0);
+        p.vx = -Math.sin(p.yaw) * Math.cos(p.pitch) * p.speed;
+        p.vz = -Math.cos(p.yaw) * Math.cos(p.pitch) * p.speed;
+        p.vy = Math.sin(p.pitch) * p.speed + (wantBreach ? 11.5 : wantDive ? -2.4 : 0);
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        p.y = Math.max(seabedY + 1.35, p.y);
+        p.inWater = true;
+        p.surfContact = 0.0;
+        p.breath = Math.max(0, p.breath - dt * 1.0);
 
-      const ny = sampleWaveHeight(p.x, p.z, this.time, this.stage.waveAmp);
-      if (p.y >= ny - 0.15) {
-        if (wantBreach && p.breachCooldown <= 0) {
-          p.mode = "breaching";
-          p.vy = 20.4;
-          p.y = ny + 0.55;
-          p.inWater = false;
-          p.breachPeakY = p.y;
-          p.breachCooldown = 0.7;
-          this._emit({ type: "dive_exit", x: p.x, y: ny, z: p.z });
-        } else {
-          p.mode = "skimming";
-          p.y = ny + 0.06;
-          p.vy = 0;
-          p.inWater = false;
-          p.surfContact = 1.0;
-          this._emit({ type: "dive_exit", x: p.x, y: ny, z: p.z });
+        if (p.breath <= 0) {
+          p.vy = Math.max(p.vy, 7.5);
+        }
+
+        const ny = sampleWaveHeight(p.x, p.z, this.time, this.stage.waveAmp);
+        if (p.y >= ny - 0.15) {
+          if (wantBreach && p.breachCooldown <= 0) {
+            p.mode = "breaching";
+            p.vy = 19.6;
+            p.y = ny + 0.65;
+            p.inWater = false;
+            p.breachPeakY = p.y;
+            p.breachCooldown = 0.6;
+            p.breachSlowTimer = 0;
+            p.breachSlowUsed = false;
+            this._emit({ type: "dive_exit", x: p.x, y: ny, z: p.z });
+          } else {
+            p.mode = "skimming";
+            p.y = ny + 0.32;
+            p.vy = 0;
+            p.inWater = false;
+            p.surfContact = 1.0;
+            this._emit({ type: "dive_exit", x: p.x, y: ny, z: p.z });
+          }
         }
       }
     } else if (p.mode === "breaching") {
-      // Heroic high-arc jump over whaling boats with low-gravity hangtime!
-      p.vy -= 13.2 * dt;
+      // Punchy heroic breach arc with responsive air steering!
+      const fwdSpd = Math.max(16, p.speed);
+      const desVx = -Math.sin(p.yaw) * fwdSpd;
+      const desVz = -Math.cos(p.yaw) * fwdSpd;
+      p.vx += (desVx - p.vx) * Math.min(1, realDt * 4.2);
+      p.vz += (desVz - p.vz) * Math.min(1, realDt * 4.2);
+
+      p.vy -= 15.5 * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
       p.breachPeakY = Math.max(p.breachPeakY, p.y);
-      p.pitch = clamp(Math.atan2(p.vy, Math.max(10, p.speed)) * 0.78, -0.58, 0.58);
+      p.pitch = clamp(Math.atan2(p.vy, Math.max(10, p.speed)) * 0.72, -0.52, 0.52);
       p.inWater = false;
       p.surfContact = 0.0;
       p.breath = Math.min(p.maxBreath, p.breath + realDt * 12.0);
 
       const ny = sampleWaveHeight(p.x, p.z, this.time, this.stage.waveAmp);
-      if (p.y <= ny + 0.06 && p.vy < 0) {
-        this._emit({ type: "splash", x: p.x, y: ny, z: p.z, intensity: clamp((p.breachPeakY - ny) / 14, 0.4, 1.0) });
+      if (p.y <= ny + 0.32 && p.vy < 0) {
+        p.breachSlowTimer = 0;
+        this._emit({ type: "splash", x: p.x, y: ny, z: p.z, intensity: clamp((p.breachPeakY - ny) / 12, 0.5, 1.0) });
         if (wantDive) {
           p.mode = "underwater";
           p.y = ny - 1.1;
@@ -537,7 +594,7 @@ export class HuntSimulation {
           p.surfContact = 0.0;
         } else {
           p.mode = "skimming";
-          p.y = ny + 0.06;
+          p.y = ny + 0.32;
           p.vy = 0;
           p.pitch = 0;
           p.surfContact = 1.0;
@@ -546,31 +603,87 @@ export class HuntSimulation {
     }
 
     // Swimming propulsion tail cadence (faster underwater & skimming!)
-    const tailHz = p.mode === "underwater" ? 8.5 : p.mode === "skimming" ? 9.5 : 1.6;
+    const tailHz = p.mode === "underwater" ? 8.5 : p.mode === "skimming" ? 9.5 : 3.2;
     p.swimCycle += realDt * tailHz;
     p.tailPhase += dt * tailHz;
     p.distanceTraveled += Math.hypot(p.vx, p.vz) * dt;
 
-    // Gentle island & outer arena boundary push-back (zero getting stuck!)
-    for (const isl of this.stage.islands) {
-      const dx = p.x - isl.x;
-      const dz = p.z - isl.z;
+    // =========================================================================
+    // ROBUST COLLISION: Islands (full depth), Arch Pillars + Span, Lantern Whale, Seabed
+    // =========================================================================
+    const slideOutOfCylinder = (cx, cz, minR) => {
+      const dx = p.x - cx;
+      const dz = p.z - cz;
       const dist = Math.hypot(dx, dz);
-      const minR = isl.radius + 3.2;
-      if (dist < minR && dist > 0.001) {
-        const push = minR - dist;
-        const nx = dx / dist;
-        const nz = dz / dist;
-        p.x += nx * push;
-        p.z += nz * push;
-        // Slide velocity tangentially along shore
+      if (dist < minR) {
+        const nx = dist > 0.001 ? dx / dist : 1;
+        const nz = dist > 0.001 ? dz / dist : 0;
+        p.x = cx + nx * (minR + 0.05);
+        p.z = cz + nz * (minR + 0.05);
         const dot = p.vx * nx + p.vz * nz;
         if (dot < 0) {
-          p.vx -= nx * dot * 1.1;
-          p.vz -= nz * dot * 1.1;
+          p.vx -= nx * dot * 1.15;
+          p.vz -= nz * dot * 1.15;
+        }
+        return true;
+      }
+      return false;
+    };
+
+    // 1. Islands (solid from seabed to sky so neither underwater dives nor breaches clip inside!)
+    for (const isl of this.stage.islands) {
+      const minR = isl.radius + 3.6;
+      slideOutOfCylinder(isl.x, isl.z, minR);
+    }
+
+    // 2. Sea arches: two solid pillars + overhead span (passable cleanly underneath, never traps!)
+    for (const a of this.stage.arches) {
+      const off = a.pillarOffset || 10.5 * a.scale;
+      const pRad = (a.pillarRadius || 4.8 * a.scale) + 2.2;
+      const c = Math.cos(a.rotY);
+      const s = Math.sin(a.rotY);
+      // Left and right pillars in world XZ
+      slideOutOfCylinder(a.x - c * off, a.z + s * off, pRad);
+      slideOutOfCylinder(a.x + c * off, a.z - s * off, pRad);
+
+      // Overhead arch span (only collides if player breaches high into the stone bridge)
+      const dx = p.x - a.x;
+      const dz = p.z - a.z;
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      const spanY = a.spanHeight || 11.8 * a.scale;
+      const spanThick = a.spanThickness || 3.6 * a.scale;
+      if (Math.abs(lx) < off + 1.0 && Math.abs(lz) < spanThick + 2.0) {
+        if (p.y > spanY - 2.2 && p.y < spanY + 3.5) {
+          // Deflect cleanly downward out of the arch stone so player NEVER gets stuck on top!
+          p.y = spanY - 2.3;
+          if (p.vy > -2.0) p.vy = -4.0;
         }
       }
     }
+
+    // 3. Lantern Whale collider (solid gentle giant, never clip through!)
+    if (this.tulkun.active) {
+      const wdx = p.x - this.tulkun.x;
+      const wdy = p.y - this.tulkun.y;
+      const wdz = p.z - this.tulkun.z;
+      const wDist = Math.hypot(wdx, wdy * 1.4, wdz);
+      const wMin = (this.tulkun.radius || 9.0) + 2.2;
+      if (wDist < wMin && wDist > 0.001) {
+        const push = wMin - wDist;
+        p.x += (wdx / wDist) * push;
+        p.z += (wdz / wDist) * push;
+      }
+    }
+
+    // 4. Seabed floor clamp in all modes
+    const curSeabedY = sampleSeabedY(p.x, p.z, this.stage.seabedDepth);
+    if (p.y < curSeabedY + 1.3) {
+      p.y = curSeabedY + 1.3;
+      if (p.vy < 0) p.vy = 0;
+    }
+
+    // 5. Outer arena boundary
     const maxR = this.stage.arenaRadius - 24;
     const distOrigin = Math.hypot(p.x, p.z);
     if (distOrigin > maxR) {
@@ -782,8 +895,8 @@ export class HuntSimulation {
       }
       f.y = y;
 
-      // Direct catch by swimming straight through fish while diving or low-skimming!
-      if (Math.hypot(p.x - f.x, p.z - f.z) < f.radius + 2.35 && Math.abs(p.y - f.y) < 2.3) {
+      // Fish must be speared/shot OR actively caught underwater at close range (no passive surface auto-catch!)
+      if (p.mode === "underwater" && Math.hypot(p.x - f.x, p.z - f.z) < f.radius + 1.25 && Math.abs(p.y - f.y) < 1.35) {
         this._catchFish(f, "catch");
       }
     }
@@ -1068,9 +1181,11 @@ export class HuntSimulation {
       }
     }
     if (this.tulkun.active) {
-      this.tulkun.phase += dt * 0.35;
-      this.tulkun.y = -2.2 + Math.max(0, Math.sin(this.tulkun.phase)) * 6.5;
-      this.tulkun.yaw = Math.sin(this.tulkun.phase * 0.5) * 0.45 - 0.6;
+      this.tulkun.phase += dt * 0.28;
+      // Gentle whale swims IN the ocean, cresting smoothly at the waterline (never floating above!)
+      const waveAtWhale = sampleWaveHeight(this.tulkun.x, this.tulkun.z, this.time, this.stage.waveAmp);
+      this.tulkun.y = waveAtWhale - 3.6 + Math.sin(this.tulkun.phase) * 1.65;
+      this.tulkun.yaw = Math.sin(this.tulkun.phase * 0.45) * 0.35 - 0.6;
     }
   }
 }

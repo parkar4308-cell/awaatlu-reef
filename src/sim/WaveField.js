@@ -54,13 +54,13 @@ export function sampleWaveNormal(x, z, t, waveAmp = 1.0) {
  * crystal-clear coral sand right under the Skimwing's path, dropping deeper in channels.
  */
 export function sampleSeabedY(x, z, baseDepth = -6.2) {
-  // Corridor meanders slightly around x=0 where water stays shallow & glowing turquoise
-  const channel = Math.abs(x) * 0.025;
+  const r = Math.hypot(x, z);
   const ridge =
-    Math.sin(x * 0.065 + z * 0.042) * 1.45 +
-    Math.cos(x * 0.13 - z * 0.085) * 0.72 +
-    Math.sin(z * 0.024) * 1.1;
-  return baseDepth + ridge + Math.min(3.2, channel * 2.4) * 0.35 - Math.max(0, Math.abs(x) - 55) * 0.08;
+    Math.sin(x * 0.048 + z * 0.036) * 1.15 +
+    Math.cos(x * 0.095 - z * 0.072) * 0.55 +
+    Math.sin(z * 0.024) * 0.85;
+  const outerDrop = Math.max(0, r - 140) * 0.035;
+  return baseDepth + ridge - outerDrop;
 }
 
 /**

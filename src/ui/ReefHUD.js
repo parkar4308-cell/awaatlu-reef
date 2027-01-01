@@ -27,8 +27,8 @@ export class ReefHUD {
     this.root.innerHTML = `
       <!-- Loading Overlay -->
       <div class="loading-overlay" id="hud-loading">
-        <div class="loading-emblem">AWA'ATLU</div>
-        <div class="loading-sub">Bonding with your Tsurak & scanning the reef...</div>
+        <div class="loading-emblem">TIDEBREAKER</div>
+        <div class="loading-sub">Saddling your skimwing & scanning the reef...</div>
         <div class="loading-track"><div class="loading-fill" id="hud-loading-fill"></div></div>
         <div class="loading-note" id="hud-loading-note">Preparing ocean currents...</div>
       </div>
@@ -36,17 +36,18 @@ export class ReefHUD {
       <!-- Title Overlay -->
       <div class="title-overlay is-hidden" id="hud-title">
         <div class="title-card">
-          <div class="title-kicker">PANDORA · METKAYINA REEF HUNT</div>
-          <h1 class="title-main">AWA'ATLU</h1>
-          <p class="title-sub">Skim the turquoise tide, dive after glowing reef fish, and breach sky-high in slow-mo to spear RDA whaling boats.</p>
+          <div class="title-kicker">MARUVAI TIDE-CLAN · SKIMWING REEF HUNT</div>
+          <h1 class="title-main">TIDEBREAKER</h1>
+          <p class="title-sub">Carve across turquoise shallows, dive to spear reef fish, and breach out of the waves in slow-mo to sink Grayhook whaling boats.</p>
           <div class="stage-grid" id="hud-stage-grid"></div>
           <button class="btn-play" id="hud-btn-play" type="button">PLAY HUNT</button>
           <div class="title-keys">
             <span><kbd>A/D</kbd> Carve</span>
             <span><kbd>SPACE</kbd> Breach Jump</span>
-            <span><kbd>E</kbd> Dive Fish</span>
+            <span><kbd>E</kbd> Dive / Surface</span>
             <span><kbd>LMB / F</kbd> Spear / Bow</span>
             <span><kbd>1 / 2</kbd> Swap</span>
+            <span><kbd>P</kbd> Photo</span>
           </div>
         </div>
       </div>
@@ -62,6 +63,7 @@ export class ReefHUD {
             <div class="stat-pill"><span class="stat-lbl">WHALERS</span><strong id="hud-boats">0/2</strong></div>
             <div class="stat-pill stat-fish"><span class="stat-lbl">FISH</span><strong id="hud-fish">0/5</strong></div>
             <div class="stat-pill"><span class="stat-lbl">SCORE</span><strong id="hud-score">0</strong></div>
+            <div class="stat-pill"><span class="stat-lbl">HP</span><strong id="hud-hp-num">100</strong></div>
             <div class="hp-bar-wrap"><div class="hp-bar-fill" id="hud-hp-fill"></div></div>
           </div>
 
@@ -104,7 +106,7 @@ export class ReefHUD {
 
           <div class="weapon-rack">
             <button class="weap-btn is-active" id="hud-weap-spear" type="button"><kbd>1</kbd> WAR-SPEAR</button>
-            <button class="weap-btn" id="hud-weap-bow" type="button"><kbd>2</kbd> HEAVY BOW</button>
+            <button class="weap-btn" id="hud-weap-bow" type="button"><kbd>2</kbd> SEA-BOW</button>
           </div>
 
           <!-- Touch / Mobile Controls -->
@@ -217,6 +219,7 @@ export class ReefHUD {
     this.$boats = this.root.querySelector("#hud-boats");
     this.$fish = this.root.querySelector("#hud-fish");
     this.$score = this.root.querySelector("#hud-score");
+    this.$hpNum = this.root.querySelector("#hud-hp-num");
     this.$hpFill = this.root.querySelector("#hud-hp-fill");
     this.$focusFill = this.root.querySelector("#hud-focus-fill");
     this.$breathRow = this.root.querySelector("#hud-breath-row");
@@ -300,6 +303,7 @@ export class ReefHUD {
     this.$boats.textContent = `${p.boatsSunk}/${p.boatsTotal}`;
     this.$fish.textContent = `${p.fishCaught}/${p.fishTarget}`;
     this.$score.textContent = String(p.score);
+    if (this.$hpNum) this.$hpNum.textContent = String(Math.max(0, Math.round(p.hp)));
     this.$hpFill.style.width = `${Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100))}%`;
     this.$focusFill.style.width = `${Math.max(0, Math.min(100, (p.focus / p.maxFocus) * 100))}%`;
     this.$breathRow.classList.toggle("is-hidden", !p.inWater && p.breath >= p.maxBreath - 0.5);

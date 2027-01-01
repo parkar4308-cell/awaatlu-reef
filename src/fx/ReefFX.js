@@ -605,6 +605,24 @@ export class ReefFX {
       this.planktonPoints
     );
 
+    // 6. Real Boat Explosion 3D Effects: Fireballs, Water Shockwave Rings, & Flying Debris Chunks!
+    this.explosionGroup = new THREE.Group();
+    this.group.add(this.explosionGroup);
+    this._fireballs = [];
+    this._shockRings = [];
+    this._debris = [];
+    this._debrisGeo = new THREE.BoxGeometry(0.55, 0.22, 1.15);
+    this._debrisMat = new THREE.MeshStandardMaterial({
+      color: 0x2b2420,
+      emissive: 0xff5a12,
+      emissiveIntensity: 0.75,
+      roughness: 0.7,
+      metalness: 0.4,
+    });
+    this._fireGeo = new THREE.SphereGeometry(1.0, 14, 10);
+    this._ringGeo = new THREE.RingGeometry(0.72, 1.0, 32);
+    this._ringGeo.rotateX(-Math.PI * 0.5);
+
     // Accumulators & transition state (zero per-frame heap churn)
     this._wingAcc = 0;
     this._wakeAcc = 0;
@@ -985,36 +1003,103 @@ export class ReefFX {
   }
 
   emitExplosion(x, y, z, scale = 1.0) {
-    // Fiery orange-gold blast core
-    const fireN = Math.round(14 * scale);
+    // 1. Expanding fiery core spheres (2-stage inner white-gold + outer orange fireball)
+    for (let k = 0; k < 2; k++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: k === 0 ? 0xfff2b2 : 0xff5e14,
+        transparent: true,
+        opacity: k === 0 ? 0.95 : 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this._fireGeo, mat);
+      mesh.position.set(x, y + (k === 0 ? 0.5 : 1.0), z);
+      mesh.scale.setScalar((0.8 + k * 0.4) * scale);
+      this.explosionGroup.add(mesh);
+      this._fireballs.push({ mesh, age: 0, maxAge: k === 0 ? 0.48 : 0.85, maxScale: (k === 0 ? 5.2 : 8.4) * scale });
+    }
+
+    // 2. Expanding water shockwave ring at surface
+    const rMat = new THREE.MeshBasicMaterial({
+      color: 0xffd6a0,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const rMesh = new THREE.Mesh(this._ringGeo, rMat);
+    rMesh.position.set(x, 0.25, z);
+    rMesh.scale.setScalar(1.2 * scale);
+    this.explosionGroup.add(rMesh);
+    this._shockRings.push({ mesh: rMesh, age: 0, maxAge: 0.95, maxScale: 16.5 * scale });
+
+    // 3. Flying burning 3D debris chunks with ballistic arcs!
+    const debrisN = Math.round(12 * scale);
+    for (let i = 0; i < debrisN; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (5.0 + Math.random() * 14.0) * scale;
+      const mesh = new THREE.Mesh(this._debrisGeo, this._debrisMat);
+      mesh.position.set(x + (Math.random() - 0.5) * 2.0, y + 0.6 + Math.random() * 1.4, z + (Math.random() - 0.5) * 2.0);
+      mesh.scale.set(0.6 + Math.random() * 1.0, 0.5 + Math.random() * 0.8, 0.6 + Math.random() * 1.2);
+      this.explosionGroup.add(mesh);
+      this._debris.push({
+        mesh,
+        vx: Math.cos(a) * spd,
+        vy: (8.0 + Math.random() * 13.0) * scale,
+        vz: Math.sin(a) * spd,
+        rx: (Math.random() - 0.5) * 12,
+        ry: (Math.random() - 0.5) * 12,
+        age: 0,
+        maxAge: 2.2 + Math.random() * 1.0,
+      });
+    }
+
+    // 4. Intense fiery spark burst
+    const fireN = Math.round(28 * scale);
     for (let i = 0; i < fireN; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = (2.5 + Math.random() * 10.5) * scale;
+      const spd = (3.5 + Math.random() * 14.5) * scale;
       const hot = Math.random();
       this.sparkles.spawn(
-        x + (Math.random() - 0.5) * 1.4 * scale,
-        y + Math.random() * 1.2 * scale,
-        z + (Math.random() - 0.5) * 1.4 * scale,
-        Math.cos(a) * spd, (4.0 + Math.random() * 9.5) * scale, Math.sin(a) * spd,
-        (2.4 + Math.random() * 2.2) * scale, 1.2 * scale, 0.65 + Math.random() * 0.45,
-        0.95, 1.0, 0.38 + hot * 0.50, 0.08 + hot * 0.14, 3.2, 0.8, Math.random() * 6.28
+        x + (Math.random() - 0.5) * 1.8 * scale,
+        y + Math.random() * 1.6 * scale,
+        z + (Math.random() - 0.5) * 1.8 * scale,
+        Math.cos(a) * spd, (5.5 + Math.random() * 12.5) * scale, Math.sin(a) * spd,
+        (2.8 + Math.random() * 2.6) * scale, 1.4 * scale, 0.75 + Math.random() * 0.55,
+        0.98, 1.0, 0.42 + hot * 0.52, 0.08 + hot * 0.16, 4.2, 0.7, Math.random() * 6.28
       );
     }
-    // Dark billowing explosion smoke
-    const smokeN = Math.round(10 * scale);
+
+    // 5. Thick rising dark smoke column
+    const smokeN = Math.round(16 * scale);
     for (let i = 0; i < smokeN; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = (1.5 + Math.random() * 4.5) * scale;
+      const spd = (1.5 + Math.random() * 5.2) * scale;
       this.splashMist.spawn(
-        x + (Math.random() - 0.5) * 1.6 * scale,
-        y + 0.5 + Math.random() * 1.5 * scale,
-        z + (Math.random() - 0.5) * 1.6 * scale,
-        Math.cos(a) * spd, (3.2 + Math.random() * 4.2) * scale, Math.sin(a) * spd,
-        (3.2 + Math.random() * 2.4) * scale, (6.2 + Math.random() * 3.0) * scale, 1.6 + Math.random() * 1.1,
-        0.72, 0.16, 0.14, 0.14, -0.8, 0.6, Math.random() * 6.28
+        x + (Math.random() - 0.5) * 2.2 * scale,
+        y + 0.8 + Math.random() * 2.0 * scale,
+        z + (Math.random() - 0.5) * 2.2 * scale,
+        Math.cos(a) * spd, (3.8 + Math.random() * 5.2) * scale, Math.sin(a) * spd,
+        (3.8 + Math.random() * 2.8) * scale, (7.4 + Math.random() * 3.5) * scale, 2.0 + Math.random() * 1.3,
+        0.78, 0.14, 0.12, 0.12, -0.9, 0.55, Math.random() * 6.28
       );
     }
-    this.emitSplash(x, Math.max(0.15, y - 1.0), z, 1.8 * scale);
+    this.emitSplash(x, Math.max(0.15, y - 1.0), z, 2.1 * scale);
+  }
+
+  emitImpactSparks(x, y, z, crit = false) {
+    const count = crit ? 18 : 10;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (3.0 + Math.random() * (crit ? 9.5 : 6.0));
+      this.sparkles.spawn(
+        x, y, z,
+        Math.cos(a) * spd, 2.5 + Math.random() * 6.5, Math.sin(a) * spd,
+        crit ? 1.8 + Math.random() * 1.2 : 1.1 + Math.random() * 0.7,
+        0.2, 0.42 + Math.random() * 0.35,
+        0.98, 1.0, crit ? 0.55 : 0.85, crit ? 0.15 : 0.45, 7.5, 0.6, Math.random() * 6.28
+      );
+    }
   }
 
   emitSmoke(x, y, z) {
@@ -1027,7 +1112,7 @@ export class ReefFX {
   }
 
   emitFishBurst(x, y, z) {
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 2.0 + Math.random() * 4.8;
       this.sparkles.spawn(
@@ -1039,10 +1124,18 @@ export class ReefFX {
     }
   }
 
-  update(time, dtRaw, sim, wingTipL, wingTipR, tailSplashPos) {
+  update(time, dtRaw, sim, wingTipL, wingTipR, tailSplashPos, camUnderwater = false) {
     const dt = Math.min(0.05, Math.max(0.001, dtRaw || 0.016));
     this._lastTime = time;
     if (!sim || !sim.player) return;
+
+    // Hide surface splash/wake sprite pools while camera is underwater so puffballs never float mid-air!
+    const showSurface = !camUnderwater;
+    this.wingMist.points.visible = showSurface;
+    this.wingDrops.points.visible = showSurface;
+    this.wakeMist.points.visible = showSurface;
+    this.splashMist.points.visible = showSurface;
+    this.splashDrops.points.visible = showSurface;
 
     const p = sim.player;
     const waveAmp = sim.stage ? sim.stage.waveAmp : 0.85;
@@ -1066,7 +1159,6 @@ export class ReefFX {
 
     const skimming = p.surfContact > 0.25 && !p.inWater && p.speed > 5.0;
     if (skimming) {
-      // Subtle edge spray + bold submerged lower-tail propulsion rooster-tail!
       this._wingAcc += 22.0 * dt;
       while (this._wingAcc >= 1.0) {
         this._wingAcc -= 1.0;
@@ -1118,6 +1210,51 @@ export class ReefFX {
       }
     }
 
+    // Step 3D explosion fireballs, shockwave rings & flying debris
+    for (let i = this._fireballs.length - 1; i >= 0; i--) {
+      const fb = this._fireballs[i];
+      fb.age += dt;
+      const t = fb.age / fb.maxAge;
+      if (t >= 1) {
+        this.explosionGroup.remove(fb.mesh);
+        fb.mesh.material.dispose();
+        this._fireballs.splice(i, 1);
+      } else {
+        const s = 0.8 + fb.maxScale * Math.pow(t, 0.45);
+        fb.mesh.scale.setScalar(s);
+        fb.mesh.position.y += dt * 3.2;
+        fb.mesh.material.opacity = (1 - t) * (1 - t) * 0.92;
+      }
+    }
+    for (let i = this._shockRings.length - 1; i >= 0; i--) {
+      const sr = this._shockRings[i];
+      sr.age += dt;
+      const t = sr.age / sr.maxAge;
+      if (t >= 1) {
+        this.explosionGroup.remove(sr.mesh);
+        sr.mesh.material.dispose();
+        this._shockRings.splice(i, 1);
+      } else {
+        sr.mesh.scale.setScalar(1.0 + sr.maxScale * Math.pow(t, 0.55));
+        sr.mesh.material.opacity = (1 - t) * 0.82;
+      }
+    }
+    for (let i = this._debris.length - 1; i >= 0; i--) {
+      const d = this._debris[i];
+      d.age += dt;
+      if (d.age >= d.maxAge || d.mesh.position.y < -3.0) {
+        this.explosionGroup.remove(d.mesh);
+        this._debris.splice(i, 1);
+      } else {
+        d.vy -= 22.0 * dt;
+        d.mesh.position.x += d.vx * dt;
+        d.mesh.position.y += d.vy * dt;
+        d.mesh.position.z += d.vz * dt;
+        d.mesh.rotation.x += d.rx * dt;
+        d.mesh.rotation.y += d.ry * dt;
+      }
+    }
+
     const isAirborne = p.mode === "breaching";
     if (!p.inWater && this._prevInWater) {
       this._dropletImpulse = 1.0;
@@ -1164,6 +1301,10 @@ export class ReefFX {
     this.dropTex.dispose();
     this.sparkleTex.dispose();
     this.bubbleTex.dispose();
+    this._debrisGeo.dispose();
+    this._debrisMat.dispose();
+    this._fireGeo.dispose();
+    this._ringGeo.dispose();
     this.scene.remove(this.group);
   }
 }

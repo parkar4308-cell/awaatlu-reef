@@ -125,6 +125,12 @@ for (const stageId of STAGES) {
 
       sim.step(DT, input);
       maxBreach = Math.max(maxBreach, p.breachPeakY);
+      if (p.breachSlowTimer > 1.25) {
+        throw new Error(`Breach slow-mo exceeded 1.25s cap: ${p.breachSlowTimer}`);
+      }
+      if (sim.tulkun.active && sim.tulkun.y > 0.5) {
+        throw new Error(`Lantern whale floated above water: y=${sim.tulkun.y}`);
+      }
 
       if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || !Number.isFinite(p.yaw)) {
         nanCount++;
@@ -158,6 +164,9 @@ for (const stageId of STAGES) {
 }
 
 console.log(`=== HUNT SIM VERIFY: ${victories}/${totalRuns} victories, NaNs=${nanCount}, Stuck=${stuckCount} ===`);
+if (victories !== totalRuns || nanCount > 0 || stuckCount > 0) {
+  process.exit(1);
+}
 if (victories !== totalRuns || nanCount > 0 || stuckCount > 0) {
   process.exit(1);
 }

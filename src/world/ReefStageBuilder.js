@@ -272,11 +272,25 @@ export class ReefStageBuilder {
     laser.visible = false;
     this.boatGroup.add(laser);
 
+    // Floating world-space HP bar above each whaling boat!
+    const hpBgGeo = new THREE.PlaneGeometry(b.kind === "matador" ? 6.4 : 4.2, 0.42);
+    const hpBgMat = new THREE.MeshBasicMaterial({ color: 0x0b1620, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthTest: false });
+    const hpBg = new THREE.Mesh(hpBgGeo, hpBgMat);
+    hpBg.position.set(0, b.kind === "matador" ? 7.2 : 4.4, 0);
+    hpBg.renderOrder = 20;
+    const hpFillGeo = new THREE.PlaneGeometry(b.kind === "matador" ? 6.1 : 3.9, 0.26);
+    const hpFillMat = new THREE.MeshBasicMaterial({ color: 0xff5a2c, side: THREE.DoubleSide, depthTest: false });
+    const hpFill = new THREE.Mesh(hpFillGeo, hpFillMat);
+    hpFill.position.set(0, 0, 0.02);
+    hpFill.renderOrder = 21;
+    hpBg.add(hpFill);
+    group.add(hpBg);
+
     const stuckHolder = new THREE.Group();
     group.add(stuckHolder);
 
     this.boatGroup.add(group);
-    const view = { group, mesh, turret, radar, fuelMeshes, gunner, laser, stuckHolder };
+    const view = { group, mesh, turret, radar, fuelMeshes, gunner, laser, stuckHolder, hpBg, hpFill };
     this.boatViews.set(b.id, view);
     return view;
   }
@@ -288,7 +302,6 @@ export class ReefStageBuilder {
       new THREE.ConeGeometry(0.28, 1.2, 6),
       new THREE.MeshStandardMaterial({ color: 0x22d5ee, emissive: 0x0a4a5e, emissiveIntensity: 0.3 })
     );
-    // Scale slightly larger so reef fish sparkle clearly from above AND underwater!
     mesh.scale.setScalar(f.species === "ray" ? 1.35 : f.species === "gar" ? 1.45 : 1.75);
     let tail = null;
     let wingL = null;
@@ -307,7 +320,7 @@ export class ReefStageBuilder {
   update(time, sim) {
     if (!sim) return;
 
-    // 1. Update Boats (wave bobbing, rotating turret, telegraph laser, burning flash, sinking roll!)
+    // 1. Update Boats (wave bobbing, rotating turret, telegraph laser, HP bar, sinking roll!)
     const activeBoatIds = new Set();
     for (const b of sim.boats) {
       activeBoatIds.add(b.id);
@@ -319,6 +332,20 @@ export class ReefStageBuilder {
       if (view.turret) view.turret.rotation.y = b.turretYaw;
       if (view.radar) view.radar.rotation.y = time * 2.2;
       if (view.gunner) view.gunner.visible = Boolean(b.parts.gunner && b.parts.gunner.alive && b.state !== "sunk");
+
+      if (view.hpBg && view.hpFill) {
+        const alive = b.state !== "sinking" && b.state !== "sunk" && b.hp > 0;
+        view.hpBg.visible = alive;
+        if (alive) {
+          const frac = Math.max(0.01, Math.min(1, b.hp / Math.max(1, b.maxHp)));
+          view.hpFill.scale.x = frac;
+          const fullW = b.kind === "matador" ? 6.1 : 3.9;
+          view.hpFill.position.x = -(1 - frac) * fullW * 0.5;
+          view.hpFill.material.color.setHex(frac > 0.5 ? 0xff7b29 : 0xff2b2b);
+          // Billboard HP bar toward player
+          view.hpBg.rotation.y = Math.atan2(sim.player.x - b.x, sim.player.z - b.z) - b.yaw;
+        }
+      }
 
       // Hide detonated fuel drums individually!
       view.fuelMeshes.forEach((fm, idx) => {
@@ -374,15 +401,30 @@ export class ReefStageBuilder {
       }
     }
 
-    // 4. Update airborne spears & arrows
+    // 4. Update airborne spears & arrows with crisp glowing motion streaks!
     const liveProjIds = new Set();
     for (const pr of sim.projectiles) {
       liveProjIds.add(pr.id);
       let m = this.projViews.get(pr.id);
       if (!m) {
+        m = new THREE.Group();
         const tpl = pr.kind === "bow" ? this.assets.shotArrow : this.assets.thrownSpear;
-        m = tpl ? tpl.clone(true) : new THREE.Mesh(this._harpoonBoltGeo, this._harpoonBoltMat);
-        m.scale.setScalar(pr.kind === "bow" ? 1.35 : 1.15);
+        const body = tpl ? tpl.clone(true) : new THREE.Mesh(this._harpoonBoltGeo, this._harpoonBoltMat);
+        body.scale.setScalar(pr.kind === "bow" ? 1.55 : 1.45);
+        m.add(body);
+        // Bright glowing aerodynamic trail behind spear/arrow so shots are unmistakably visible!
+        const trailLen = pr.kind === "bow" ? 5.5 : 4.2;
+        const trailGeo = new THREE.ConeGeometry(pr.kind === "bow" ? 0.14 : 0.18, trailLen, 6);
+        trailGeo.rotateX(Math.PI * 0.5);
+        trailGeo.translate(0, 0, trailLen * 0.5 + 0.6);
+        const trailMat = new THREE.MeshBasicMaterial({
+          color: pr.kind === "bow" ? 0x62f6ff : 0xffc668,
+          transparent: true,
+          opacity: 0.78,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        m.add(new THREE.Mesh(trailGeo, trailMat));
         this.projGroup.add(m);
         this.projViews.set(pr.id, m);
       }

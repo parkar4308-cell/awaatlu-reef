@@ -430,7 +430,7 @@ export class OceanWorld {
     albedo.repeat.set(48, 48);
     normal.repeat.set(48, 48);
     rough.repeat.set(48, 48);
-    const bedSeg = this.tier === "high" ? 48 : 32;
+    const bedSeg = this.tier === "high" ? 80 : 64;
     const geo = new THREE.PlaneGeometry(1100, 1100, bedSeg, bedSeg);
     geo.rotateX(-Math.PI * 0.5);
     this.seabedGeo = geo;
@@ -627,15 +627,17 @@ export class OceanWorld {
     ou.uWaterScatter.value.set(a.waterScatter);
     ou.uUnderwaterFog.value.set(a.underwaterFog);
 
-    // Polyphemus & companion moon
-    const showPoly = !!a.showPolyphemus;
-    this.celestialGroup.visible = showPoly;
-    if (showPoly && Array.isArray(a.polyphemusPos)) {
-      this.polyphemusOffset.set(a.polyphemusPos[0], a.polyphemusPos[1], a.polyphemusPos[2]);
+    // Twin moons visible only on Glowtide Night (no ringed gas giant)
+    const showMoons = !!a.showTwinMoons;
+    this.celestialGroup.visible = showMoons;
+    this.ringMesh.visible = false;
+    if (showMoons) {
+      this.polyphemusOffset.set(-290, 235, -620);
       this.polyphemusPivot.position.copy(this.polyphemusOffset);
+      this.polyphemusMesh.scale.setScalar(0.42);
     }
-    const veil = isSquall ? 0.74 : a.starIntensity > 0.5 ? 0.12 : 0.26;
-    const polyOpacity = isSquall ? 0.44 : a.starIntensity > 0.5 ? 0.96 : 0.92;
+    const veil = 0.14;
+    const polyOpacity = 0.92;
     for (const m of [this.polyphemusMat, this.moonMat]) {
       m.uniforms.uSunDir.value.copy(sunVec);
       m.uniforms.uHorizonColor.value.set(a.horizonColor);
@@ -645,12 +647,6 @@ export class OceanWorld {
       m.uniforms.uOpacity.value = polyOpacity;
       m.uniforms.uNightMask.value = a.starIntensity;
     }
-    this.ringMat.uniforms.uSunDir.value.copy(sunVec);
-    this.ringMat.uniforms.uHorizonColor.value.set(a.horizonColor);
-    this.ringMat.uniforms.uZenithColor.value.set(a.zenithColor);
-    this.ringMat.uniforms.uVeil.value = veil;
-    this.ringMat.uniforms.uOpacity.value = polyOpacity;
-    this.ringMat.uniforms.uNightMask.value = a.starIntensity;
 
     // Seabed reef brightness & emissive glow
     this._updateSeabedGeometry(this.seabedDepth, a);
@@ -679,7 +675,7 @@ export class OceanWorld {
 
     const isBelow = !!underwater;
     this.oceanMat.uniforms.uCameraBelow.value = isBelow ? 1.0 : 0.0;
-    this.celestialGroup.visible = !isBelow && Boolean(this.currentAtmo && this.currentAtmo.showPolyphemus);
+    this.celestialGroup.visible = !isBelow && Boolean(this.currentAtmo && this.currentAtmo.showTwinMoons);
     this.skyMesh.visible = !isBelow;
 
     // Seamless underwater fog transition (eliminates bright horizon strip underwater!)

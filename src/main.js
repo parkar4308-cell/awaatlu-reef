@@ -62,6 +62,8 @@ class AwaatluHuntApp {
     this.pointerLastY = 0;
     this.rightMouseAim = false;
     this.fireQueued = false;
+    this.diveToggleQueued = false;
+    this.jumpCancelQueued = false;
 
     this._tmpTipL = new THREE.Vector3();
     this._tmpTipR = new THREE.Vector3();
@@ -215,10 +217,10 @@ class AwaatluHuntApp {
   }
 
   async _boot() {
-    this.hud.setLoading(0.15, "Loading Tsurak, rider, boats & coral atolls...");
+    this.hud.setLoading(0.15, "Loading skimwing, rider, fleet & coral atolls...");
     await Promise.all([
-      this.wildlife.loadAssets((p) => this.hud.setLoading(0.15 + p * 0.35, "Sculpting wildlife & Na'vi rider...")),
-      this.stageBuilder.loadAssets((p) => this.hud.setLoading(0.50 + p * 0.35, "Charting coral islands & whaling fleet...")),
+      this.wildlife.loadAssets((p) => this.hud.setLoading(0.15 + p * 0.35, "Preparing skimwing & Saltborn hunter...")),
+      this.stageBuilder.loadAssets((p) => this.hud.setLoading(0.50 + p * 0.35, "Charting coastal cliffs & Grayhook fleet...")),
       this.audio.loadAll(),
     ]);
 
@@ -245,7 +247,7 @@ class AwaatluHuntApp {
     if (enterPlaying) {
       this.appMode = "playing";
       this.hud.showPlaying();
-      this.hud.showBanner(`${this.sim.stage.name.toUpperCase()} · HUNT ${this.sim.player.fishTarget} FISH & SINK ${this.sim.player.boatsTotal} WHALERS`, 2800);
+      this.hud.showBanner(`${this.sim.stage.name.toUpperCase()} · SPEAR ${this.sim.player.fishTarget} FISH & SINK ${this.sim.player.boatsTotal} WHALERS`, 2800);
     }
   }
 
@@ -258,27 +260,40 @@ class AwaatluHuntApp {
   _bindEvents() {
     window.addEventListener("resize", () => this._onResize());
     window.addEventListener("keydown", (e) => {
-      if (e.repeat && ["Space", "KeyC", "KeyP", "KeyM"].includes(e.code)) return;
-      this.keys.add(e.code);
+      const code = e.code;
+      const key = (e.key || "").toLowerCase();
+      if (e.repeat && ["Space", "KeyC", "KeyP", "KeyM", "KeyE"].includes(code)) return;
+      this.keys.add(code);
       if (this.appMode !== "playing") return;
       this.audio.unlock();
-      if (e.code === "Digit1") {
+      if (code === "Digit1") {
         this.sim.player.weapon = "spear";
         this.hud.showBanner("WAR-SPEAR", 750);
-      } else if (e.code === "Digit2") {
+      } else if (code === "Digit2") {
         this.sim.player.weapon = "bow";
-        this.hud.showBanner("HEAVY BOW", 750);
-      } else if (e.code === "KeyC") {
+        this.hud.showBanner("HEAVY SEA-BOW", 750);
+      } else if (code === "KeyC" || key === "c") {
         if (this.photoMode) this._setPhotoMode(false);
         const next = this.camCtrl.cycleMode();
         this.wildlife.setFirstPerson(next === "fpv");
-        this.hud.showBanner(`CAMERA: ${next.toUpperCase()}`, 1200);
-      } else if (e.code === "KeyP") {
+        const labels = { action: "ACTION CAM", fpv: "FIRST-PERSON", chase: "WIDE CHASE", lookback: "LOOKBACK" };
+        this.hud.showBanner(`CAMERA: ${labels[next] || next.toUpperCase()}`, 1200);
+      } else if (code === "KeyP" || key === "p") {
+        e.preventDefault();
         this._setPhotoMode(!this.photoMode);
-      } else if (e.code === "KeyM") {
+      } else if (code === "Escape" && this.photoMode) {
+        this._setPhotoMode(false);
+      } else if (code === "KeyE" || key === "e") {
+        this.diveToggleQueued = true;
+      } else if (code === "Space") {
+        e.preventDefault();
+        if (this.sim.player.mode === "breaching" && this.sim.player.breachSlowTimer > 0) {
+          this.jumpCancelQueued = true;
+        }
+      } else if (code === "KeyM" || key === "m") {
         const m = !this.audio.isMuted();
         this.audio.setMuted(m);
-      } else if (e.code === "KeyF" || e.code === "Enter") {
+      } else if (code === "KeyF" || code === "Enter") {
         this.fireQueued = true;
       }
     });
@@ -344,9 +359,13 @@ class AwaatluHuntApp {
       (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0) -
       (k.has("KeyS") || k.has("ArrowDown") ? 0.8 : 0);
     const jump = k.has("Space") || this.uiActions.jump;
-    const dive = k.has("KeyE") || k.has("KeyQ") || k.has("ShiftLeft") || k.has("ShiftRight") || this.uiActions.dive;
+    const dive = k.has("KeyQ") || k.has("ShiftLeft") || k.has("ShiftRight") || this.uiActions.dive;
+    const toggleDive = this.diveToggleQueued;
+    const jumpCancel = this.jumpCancelQueued;
     const fire = this.fireQueued || this.uiActions.fire;
     this.fireQueued = false;
+    this.diveToggleQueued = false;
+    this.jumpCancelQueued = false;
 
     const aimYawDelta = this.pendingAimYaw;
     const aimPitchDelta = this.pendingAimPitch;
@@ -358,6 +377,8 @@ class AwaatluHuntApp {
       throttle,
       jump,
       dive,
+      toggleDive,
+      jumpCancel,
       fire,
       aim: this.rightMouseAim || k.has("KeyV"),
       aimYawDelta,
@@ -370,18 +391,18 @@ class AwaatluHuntApp {
       this.audio.playEvent(evt);
       if (evt.type === "spear_hit") {
         this.hud.showHitPopup(evt.label || "HIT", Boolean(evt.crit));
-        this.fx.emitFishBurst(evt.x, evt.y, evt.z);
-        if (evt.crit) this.camCtrl.addShake(0.26);
+        this.fx.emitImpactSparks(evt.x, evt.y, evt.z, Boolean(evt.crit));
+        if (evt.crit) this.camCtrl.addShake(0.28);
       } else if (evt.type === "fish_caught") {
         this.hud.showHitPopup(`+${evt.pts} FISH`, true);
         this.fx.emitFishBurst(evt.x, evt.y, evt.z);
       } else if (evt.type === "boat_explode") {
-        this.fx.emitExplosion(evt.x, evt.y, evt.z, evt.scale || 1.25);
-        this.camCtrl.addShake(0.85);
+        this.fx.emitExplosion(evt.x, evt.y, evt.z, evt.scale || 1.35);
+        this.camCtrl.addShake(0.95);
       } else if (evt.type === "boat_smoke") {
         this.fx.emitSmoke(evt.x, evt.y, evt.z);
       } else if (evt.type === "boat_sunk") {
-        this.hud.showBanner(`${evt.kind === "matador" ? "MATADOR GUNBOAT" : "PICADOR SKIFF"} SUNK!`, 1900);
+        this.hud.showBanner(`${evt.kind === "matador" ? "GAFF GUNBOAT" : "GRAYHOOK SKIFF"} DESTROYED!`, 1900);
       } else if (evt.type === "wave_clear") {
         this.hud.showBanner(`WAVE ${evt.wave} INCOMING!`, 2100);
       } else if (evt.type === "akula_hit") {
@@ -395,8 +416,7 @@ class AwaatluHuntApp {
 
   _scheduleLoop() {
     if (this.isSoftwareGL) {
-      // Tiny compositor yield keeps headless Chromium screenshots snappy
-      this._loopTimer = setTimeout(() => requestAnimationFrame(() => this._loop()), 60);
+      this._loopTimer = setTimeout(() => requestAnimationFrame(() => this._loop()), 40);
     } else {
       requestAnimationFrame(() => this._loop());
     }
@@ -419,7 +439,6 @@ class AwaatluHuntApp {
       this.sim.step(dt, input);
       this._handleEvents(this.sim.consumeEvents());
     } else if (this.appMode === "title") {
-      // Gentle cinematic living preview sweeping over the sunlit lagoon, fish & patrolling whalers!
       this.sim.time += dt;
       for (const b of this.sim.boats) {
         b.telegraphTimer = 0;
@@ -432,22 +451,22 @@ class AwaatluHuntApp {
       this.sim.player.swimCycle += dt * 9.0;
     }
 
-    // Update rigs, world, camera, VFX, ocean, audio
     this.wildlife.update(this.sim.time, dt, this.sim);
     this.stageBuilder.update(this.sim.time, this.sim);
     this.camCtrl.update(dt, this.sim, this.wildlife.skimwingRoot, this.sim.time);
 
+    const p = this.sim.player;
+    const camUW = this.camera.position.y < -0.05 || p.inWater;
+
     this.wildlife.getWingTipWorldPositions(this._tmpTipL, this._tmpTipR);
     this.wildlife.getTailSplashWorldPos(this._tmpTail);
-    this.fx.update(this.sim.time, dt, this.sim, this._tmpTipL, this._tmpTipR, this._tmpTail);
+    this.fx.update(this.sim.time, dt, this.sim, this._tmpTipL, this._tmpTipR, this._tmpTail, camUW);
 
-    const p = this.sim.player;
     this.sunLight.target.position.set(p.x, p.y, p.z);
     const atmo = this.atmosphere.getAtmo(this.currentStageId);
     const [sx, sy, sz] = atmo.sunDir;
     this.sunLight.position.set(p.x + sx * 120, p.y + sy * 120, p.z + sz * 120);
 
-    const camUW = this.camera.position.y < -0.05 || p.inWater;
     this.underwaterBlend += ((camUW ? 1 : 0) - this.underwaterBlend) * Math.min(1, dt * 8);
     this.ocean.update(this.sim.time, this.camera, p, this.sim.stage.waveAmp, camUW);
     this.audio.update(dt, this.sim);
@@ -456,7 +475,6 @@ class AwaatluHuntApp {
       this.hud.update(this.sim, this.camera, dt);
     }
 
-    // Throttled shadow refreshes keep frame rate rock-solid on laptops & SwiftShader
     this.shadowCounter = (this.shadowCounter + 1) % (this.isSoftwareGL ? 6 : 3);
     if (this.shadowCounter === 0) {
       this.renderer.shadowMap.needsUpdate = true;
