@@ -982,12 +982,12 @@ export class ReefFX {
     const wy = sampleWaveHeight(pos.x, pos.z, this._lastTime || 0, waveAmp) + 0.14;
     const pal = this.palette;
 
-    // Vigorous rooster-tail water plume right off the submerged caudal fluke!
+    // Crisp liquid rooster-tail spray off the submerged caudal fluke
     this.splashMist.spawn(
       pos.x, wy, pos.z,
-      backX * 2.8 + rightX * sway, 2.2 + Math.random() * 1.8, backZ * 2.8 + rightZ * sway,
-      0.95 + Math.random() * 0.75, 2.1 + Math.random() * 1.2, 0.55 + Math.random() * 0.35,
-      pal.mistAlpha * 0.92,
+      backX * 2.8 + rightX * sway, 1.8 + Math.random() * 1.4, backZ * 2.8 + rightZ * sway,
+      0.48 + Math.random() * 0.42, 1.1 + Math.random() * 0.65, 0.42 + Math.random() * 0.28,
+      pal.mistAlpha * 0.45,
       pal.wakeTint.r, pal.wakeTint.g, pal.wakeTint.b, 0.8, 1.4, (Math.random() - 0.5) * 1.5
     );
     for (let i = 0; i < 2; i++) {
@@ -1171,22 +1171,22 @@ export class ReefFX {
     }
 
     if (p.surfContact > 0.18 && !p.inWater && p.speed > 3.5) {
-      this._wakeAcc += (22.0 + p.speed * 0.7) * dt;
+      this._wakeAcc += (12.0 + p.speed * 0.35) * dt;
       const pal = this.palette;
       let safety = 0;
-      while (this._wakeAcc >= 1.0 && safety < 4) {
+      while (this._wakeAcc >= 1.0 && safety < 2) {
         this._wakeAcc -= 1.0;
         safety++;
         const side = Math.random() > 0.5 ? 1.0 : -1.0;
-        const wx = p.x + backX * (2.6 + Math.random() * 1.4) + rightX * side * (0.45 + Math.random() * 0.8);
-        const wz = p.z + backZ * (2.6 + Math.random() * 1.4) + rightZ * side * (0.45 + Math.random() * 0.8);
-        const wy = sampleWaveHeight(wx, wz, time, waveAmp) + 0.14;
-        const outSpd = (1.6 + Math.random() * 2.0) * side;
+        const wx = p.x + backX * (2.8 + Math.random() * 1.2) + rightX * side * (0.6 + Math.random() * 0.7);
+        const wz = p.z + backZ * (2.8 + Math.random() * 1.2) + rightZ * side * (0.6 + Math.random() * 0.7);
+        const wy = sampleWaveHeight(wx, wz, time, waveAmp) + 0.12;
+        const outSpd = (1.6 + Math.random() * 1.8) * side;
         this.wakeMist.spawn(
           wx, wy, wz,
-          rightX * outSpd + backX * 1.5, 0.4 + Math.random() * 0.5, rightZ * outSpd + backZ * 1.5,
-          1.2 + Math.random() * 0.9, 2.8 + Math.random() * 1.6, 0.85 + Math.random() * 0.6,
-          pal.mistAlpha * 0.62, pal.wakeTint.r, pal.wakeTint.g, pal.wakeTint.b, 0.45, 1.5, (Math.random() - 0.5)
+          rightX * outSpd + backX * 1.5, 0.35 + Math.random() * 0.45, rightZ * outSpd + backZ * 1.5,
+          0.65 + Math.random() * 0.45, 1.3 + Math.random() * 0.7, 0.48 + Math.random() * 0.35,
+          pal.mistAlpha * 0.28, pal.wakeTint.r, pal.wakeTint.g, pal.wakeTint.b, 0.45, 1.5, (Math.random() - 0.5)
         );
       }
     }

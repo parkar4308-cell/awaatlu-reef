@@ -268,8 +268,8 @@ export class OceanWorld {
   constructor(scene, tier = "balanced") {
     this.scene = scene;
     this.tier = tier;
-    this.oceanSize = 620;
-    this.oceanSegs = tier === "high" ? 128 : 72;
+    this.oceanSize = 960;
+    this.oceanSegs = tier === "high" ? 148 : 96;
     this.gridStep = this.oceanSize / this.oceanSegs;
     this.currentAtmo = STAGE_ATMOSPHERE.metkayina;
     this.seabedDepth = -5.4;
@@ -489,6 +489,15 @@ export class OceanWorld {
   }
 
   _buildOcean() {
+    const texLoader = new THREE.TextureLoader();
+    this.waterNormalTex = texLoader.load("./textures/waternormals.jpg");
+    this.waterNormalTex.wrapS = THREE.RepeatWrapping;
+    this.waterNormalTex.wrapT = THREE.RepeatWrapping;
+    this.waterNormalTex.anisotropy = 4;
+
+    const islandSlots = [];
+    for (let i = 0; i < 16; i++) islandSlots.push(new THREE.Vector4(9999, 9999, 1, 0));
+
     const geo = new THREE.PlaneGeometry(
       this.oceanSize,
       this.oceanSize,
@@ -510,30 +519,33 @@ export class OceanWorld {
         uWaveAmp: { value: 0.72 },
         uSeabedDepth: { value: -5.4 },
         uCameraBelow: { value: 0.0 },
-        uFogDensity: { value: 0.00195 },
-        uUnderwaterDensity: { value: 0.036 },
-        uBioGlow: { value: 0.08 },
+        uFogDensity: { value: 0.00145 },
+        uUnderwaterDensity: { value: 0.032 },
+        uBioGlow: { value: 0.05 },
         uFoamBoost: { value: 0.0 },
         uStarIntensity: { value: 0.0 },
-        uSunDir: { value: new THREE.Vector3(0.42, 0.21, -0.88).normalize() },
-        uSunColor: { value: new THREE.Color("#ffd8a6") },
-        uSunGlowColor: { value: new THREE.Color("#ffbe76") },
-        uHorizonColor: { value: new THREE.Color("#edd3b8") },
-        uZenithColor: { value: new THREE.Color("#487fa6") },
-        uFogColor: { value: new THREE.Color("#edd3b8") },
-        uWaterShallow: { value: new THREE.Color("#19b3b8") },
-        uWaterDeep: { value: new THREE.Color("#084a5b") },
-        uWaterScatter: { value: new THREE.Color("#22d4c2") },
-        uUnderwaterFog: { value: new THREE.Color("#0c7484") },
+        uSunDir: { value: new THREE.Vector3(0.45, 0.36, -0.82).normalize() },
+        uSunColor: { value: new THREE.Color("#fff0d0") },
+        uSunGlowColor: { value: new THREE.Color("#ffcb74") },
+        uHorizonColor: { value: new THREE.Color("#9fdaf0") },
+        uZenithColor: { value: new THREE.Color("#1464b8") },
+        uFogColor: { value: new THREE.Color("#9ad4ea") },
+        uWaterShallow: { value: new THREE.Color("#0ab8b8") },
+        uWaterDeep: { value: new THREE.Color("#021d38") },
+        uWaterScatter: { value: new THREE.Color("#16e4cc") },
+        uUnderwaterFog: { value: new THREE.Color("#09768e") },
         uPlayerPos: { value: new THREE.Vector3(0, 0, 0) },
+        uPlayerDir: { value: new THREE.Vector2(0, -1) },
         uPlayerSpeed: { value: 0.0 },
         uPlayerContact: { value: 0.0 },
+        uNormalMap: { value: this.waterNormalTex },
+        uIslandCount: { value: 0 },
+        uIslands: { value: islandSlots },
       },
     });
 
     this.oceanMesh = new THREE.Mesh(geo, this.oceanMat);
-    this.oceanMesh.name = "PandoraOcean";
-    // Draw right after opaque world (seabed/corals/cliffs/creatures) and BEFORE spray FX
+    this.oceanMesh.name = "TidebreakerOcean";
     this.oceanMesh.renderOrder = -1;
     this.oceanMesh.frustumCulled = false;
     this.scene.add(this.oceanMesh);
@@ -627,6 +639,19 @@ export class OceanWorld {
     ou.uWaterScatter.value.set(a.waterScatter);
     ou.uUnderwaterFog.value.set(a.underwaterFog);
 
+    // Populate island shoreline surf colliders for animated breaking coastal foam!
+    const isls = (stageSpec && Array.isArray(stageSpec.islands)) ? stageSpec.islands : [];
+    const count = Math.min(16, isls.length);
+    ou.uIslandCount.value = count;
+    const arr = ou.uIslands.value;
+    for (let i = 0; i < 16; i++) {
+      if (i < count) {
+        arr[i].set(isls[i].x, isls[i].z, isls[i].radius, 0);
+      } else {
+        arr[i].set(9999, 9999, 1, 0);
+      }
+    }
+
     // Twin moons visible only on Glowtide Night (no ringed gas giant)
     const showMoons = !!a.showTwinMoons;
     this.celestialGroup.visible = showMoons;
@@ -697,6 +722,8 @@ export class OceanWorld {
 
     if (player) {
       this.oceanMat.uniforms.uPlayerPos.value.set(player.x || 0, player.y || 0, player.z || 0);
+      const yaw = player.yaw || 0;
+      this.oceanMat.uniforms.uPlayerDir.value.set(-Math.sin(yaw), -Math.cos(yaw));
       this.oceanMat.uniforms.uPlayerSpeed.value = player.speed || 0;
       this.oceanMat.uniforms.uPlayerContact.value = isBelow ? 0.0 : (player.surfContact ?? 0.0);
     }
