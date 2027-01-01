@@ -200,6 +200,12 @@ class AwaatluHuntApp {
         if (key in this.uiActions) this.uiActions[key] = Boolean(down);
         if (key === "fire" && down) this.fireQueued = true;
       },
+      onSpearBoat: (boatId) => {
+        this.audio.unlock();
+        if (this.appMode === "playing" && !this.photoMode) {
+          this.sim.fireAtBoat(boatId);
+        }
+      },
     });
   }
 

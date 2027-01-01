@@ -17,114 +17,52 @@ function mulberry32(seed) {
 }
 
 function buildIslands(seed, count, arenaRadius) {
-  const rng = mulberry32(seed);
-  const islands = [];
-
-  // Two framing foreground atoll islands off left/right of the opening sightline
-  islands.push({
-    x: -74,
-    z: -98,
-    variant: 0,
-    radius: 21,
-    scale: 1.15,
-    rotY: 0.7,
-    hasBeach: true,
-  });
-  islands.push({
-    x: 82,
-    z: -118,
-    variant: 1,
-    radius: 19,
-    scale: 1.05,
-    rotY: 2.3,
-    hasBeach: true,
-  });
-
-  let tries = 0;
-  while (islands.length < count && tries < 600) {
-    tries += 1;
-    const ang = rng() * Math.PI * 2;
-    const dist = 78 + rng() * (arenaRadius - 102);
-    const x = Math.cos(ang) * dist;
-    const z = Math.sin(ang) * dist;
-    // Keep opening launch corridor clear straight ahead
-    if (Math.hypot(x, z + 42) < 42 || Math.hypot(x, z) < 46) continue;
-    const variant = islands.length % 2;
-    const scale = 0.85 + rng() * 0.62;
-    const radius = 16.5 * scale + 2.0;
-    let overlap = false;
-    for (const o of islands) {
-      if (Math.hypot(x - o.x, z - o.z) < radius + o.radius + 26) {
-        overlap = true;
-        break;
-      }
-    }
-    if (overlap) continue;
-    islands.push({
-      x: Math.round(x * 10) / 10,
-      z: Math.round(z * 10) / 10,
-      variant,
-      radius: Math.round(radius * 10) / 10,
-      scale: Math.round(scale * 100) / 100,
-      rotY: rng() * Math.PI * 2,
+  // Single hero tropical island framed cleanly in the lagoon — open ocean horizon all around!
+  return [
+    {
+      x: -58,
+      z: -122,
+      variant: 1,
+      radius: 21,
+      scale: 1.12,
+      rotY: 2.1,
       hasBeach: true,
-    });
-  }
-  return islands;
+    },
+  ];
 }
 
-function buildArches(seed, count, islands) {
-  const rng = mulberry32(seed);
-  const presets = [
-    { x: -16, z: -158, rotY: 0.25, scale: 1.15 },
-    { x: 118, z: -26, rotY: 1.32, scale: 1.02 },
-    { x: -124, z: 48, rotY: -0.68, scale: 1.10 },
-  ];
-  const arches = [];
-  for (let i = 0; i < Math.min(count, presets.length); i++) {
-    const p = presets[i];
-    let ok = true;
-    for (const isl of islands) {
-      if (Math.hypot(p.x - isl.x, p.z - isl.z) < isl.radius + 20) {
-        ok = false;
-        break;
-      }
-    }
-    arches.push({
-      x: ok ? p.x : p.x + (rng() - 0.5) * 40,
-      z: ok ? p.z : p.z + (rng() - 0.5) * 40,
-      rotY: p.rotY,
-      scale: p.scale,
-      pillarOffset: 10.5 * p.scale,
-      pillarRadius: 4.8 * p.scale,
-      spanHeight: 11.8 * p.scale,
-      spanThickness: 3.6 * p.scale,
-    });
-  }
-  return arches;
+function buildArches() {
+  // Clean open horizon — no dark cliff arches cluttering the ocean
+  return [];
 }
 
 function buildCorals(seed, count, arenaRadius, islands) {
   const rng = mulberry32(seed);
   const out = [];
+  const hero = islands[0] || { x: -58, z: -122, radius: 21 };
+
+  // Dense reef ring surrounding the hero island + shallow coral patches across the lagoon
   for (let i = 0; i < count; i++) {
-    const ang = rng() * Math.PI * 2;
-    const dist = 16 + Math.pow(rng(), 0.72) * (arenaRadius - 48);
-    const x = Math.cos(ang) * dist;
-    const z = Math.sin(ang) * dist;
-    let onDry = false;
-    for (const isl of islands) {
-      if (Math.hypot(x - isl.x, z - isl.z) < isl.radius * 0.85) {
-        onDry = true;
-        break;
-      }
+    let x, z;
+    if (i < Math.floor(count * 0.55)) {
+      // Reef ring tightly encircling the island (radius 25m -> 68m)
+      const ang = rng() * Math.PI * 2;
+      const dist = hero.radius + 5 + rng() * 44;
+      x = hero.x + Math.cos(ang) * dist;
+      z = hero.z + Math.sin(ang) * dist;
+    } else {
+      // Outer lagoon coral patches beneath the player's path
+      const ang = rng() * Math.PI * 2;
+      const dist = 16 + Math.pow(rng(), 0.72) * (arenaRadius - 60);
+      x = Math.cos(ang) * dist;
+      z = Math.sin(ang) * dist;
     }
-    if (onDry) continue;
+    if (Math.hypot(x - hero.x, z - hero.z) < hero.radius + 2.0) continue;
     out.push({
       x: Math.round(x * 10) / 10,
       z: Math.round(z * 10) / 10,
       kind: i % 3,
-      scale: 0.75 + rng() * 0.95,
+      scale: 0.85 + rng() * 1.1,
       rotY: rng() * Math.PI * 2,
     });
   }
@@ -160,7 +98,7 @@ function buildSchools(seed, schoolCount, totalFish) {
 
 function makeStage(cfg) {
   const islands = buildIslands(cfg.seed, cfg.islandCount, cfg.arenaRadius);
-  const arches = buildArches(cfg.seed + 19, cfg.archCount, islands);
+  const arches = buildArches();
   const corals = buildCorals(cfg.seed + 53, cfg.coralCount, cfg.arenaRadius, islands);
   const schools = buildSchools(cfg.seed + 97, 6, cfg.fishCount);
   return {
@@ -185,9 +123,9 @@ export const HUNT_STAGES = {
     waveAmp: 0.56,
     seabedDepth: -5.4,
     arenaRadius: 270,
-    islandCount: 12,
-    archCount: 3,
-    coralCount: 72,
+    islandCount: 1,
+    archCount: 0,
+    coralCount: 110,
     fishCount: 24,
     fishTarget: 5,
     startX: 0,
@@ -211,9 +149,9 @@ export const HUNT_STAGES = {
     waveAmp: 1.12,
     seabedDepth: -6.4,
     arenaRadius: 295,
-    islandCount: 13,
-    archCount: 3,
-    coralCount: 68,
+    islandCount: 1,
+    archCount: 0,
+    coralCount: 105,
     fishCount: 24,
     fishTarget: 6,
     startX: 0,
@@ -239,9 +177,9 @@ export const HUNT_STAGES = {
     waveAmp: 0.72,
     seabedDepth: -6.8,
     arenaRadius: 310,
-    islandCount: 14,
-    archCount: 3,
-    coralCount: 82,
+    islandCount: 1,
+    archCount: 0,
+    coralCount: 120,
     fishCount: 26,
     fishTarget: 7,
     startX: 0,
@@ -268,9 +206,9 @@ export const HUNT_STAGES = {
     waveAmp: 0.76,
     seabedDepth: -6.0,
     arenaRadius: 300,
-    islandCount: 12,
-    archCount: 3,
-    coralCount: 74,
+    islandCount: 1,
+    archCount: 0,
+    coralCount: 110,
     fishCount: 28,
     fishTarget: 5,
     startX: 0,

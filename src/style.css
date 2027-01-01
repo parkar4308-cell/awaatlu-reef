@@ -216,9 +216,58 @@ kbd {
 .play-hud.is-photo .hud-top,
 .play-hud.is-photo .hud-bottom-area,
 .play-hud.is-photo .center-crosshair,
-.play-hud.is-photo .lock-diamond {
+.play-hud.is-photo .lock-diamond,
+.play-hud.is-photo .boat-targets-layer {
   opacity: 0;
   pointer-events: none;
+}
+
+.boat-targets-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+.boat-target-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: none;
+  padding: 6px;
+  pointer-events: auto;
+  cursor: crosshair;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.boat-target-btn.is-hidden {
+  display: none;
+}
+.boat-target-btn .bt-sq {
+  width: 44px;
+  height: 44px;
+  border: 2.5px solid #ff6b35;
+  border-radius: 6px;
+  background: rgba(255, 92, 36, 0.14);
+  box-shadow: 0 0 14px rgba(255, 92, 36, 0.55), inset 0 0 8px rgba(255, 190, 92, 0.35);
+  transition: transform 0.12s, background 0.12s;
+}
+.boat-target-btn:hover .bt-sq {
+  transform: scale(1.14);
+  background: rgba(255, 92, 36, 0.32);
+  border-color: #ffd166;
+}
+.boat-target-btn .bt-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fff3d6;
+  background: rgba(8, 22, 32, 0.82);
+  border: 1px solid rgba(255, 120, 64, 0.65);
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
 }
 
 .damage-vignette,

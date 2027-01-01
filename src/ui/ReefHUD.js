@@ -87,6 +87,7 @@ export class ReefHUD {
           <div class="lock-box"></div>
           <div class="lock-tag" id="hud-lock-tag">FUEL DRUM</div>
         </div>
+        <div class="boat-targets-layer" id="hud-boat-targets"></div>
         <div class="popup-layer" id="hud-popups"></div>
         <div class="hud-banner is-hidden" id="hud-banner"></div>
 
@@ -355,7 +356,57 @@ export class ReefHUD {
       this.$lock.classList.add("is-hidden");
     }
 
+    // Clickable Target Squares over every visible whaling boat!
+    this._updateBoatTargetSquares(sim, camera);
+
     this._drawRadar(sim);
+  }
+
+  _updateBoatTargetSquares(sim, camera) {
+    if (!camera) return;
+    if (!this.$boatTargets) {
+      this.$boatTargets = this.root.querySelector("#hud-boat-targets");
+      this._boatBtns = new Map();
+    }
+    if (!this.$boatTargets) return;
+
+    const liveIds = new Set();
+    for (const b of sim.boats) {
+      if (b.state === "sinking" || b.state === "sunk") continue;
+      liveIds.add(b.id);
+      let btn = this._boatBtns.get(b.id);
+      if (!btn) {
+        btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "boat-target-btn";
+        btn.innerHTML = `<span class="bt-sq"></span><span class="bt-lbl">SPEAR</span>`;
+        btn.addEventListener("pointerdown", (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          if (this.cb.onSpearBoat) this.cb.onSpearBoat(b.id);
+        });
+        this.$boatTargets.appendChild(btn);
+        this._boatBtns.set(b.id, btn);
+      }
+      const dist = Math.hypot(b.x - sim.player.x, b.z - sim.player.z);
+      this._projVec.set(b.x, b.y + (b.kind === "matador" ? 2.6 : 1.5), b.z).project(camera);
+      const onScreen = this._projVec.z < 1 && Math.abs(this._projVec.x) < 0.96 && Math.abs(this._projVec.y) < 0.92 && dist < 175;
+      if (onScreen) {
+        btn.style.left = `${(this._projVec.x * 0.5 + 0.5) * 100}%`;
+        btn.style.top = `${(-this._projVec.y * 0.5 + 0.5) * 100}%`;
+        btn.classList.remove("is-hidden");
+        const lbl = btn.querySelector(".bt-lbl");
+        if (lbl) lbl.textContent = `SPEAR · ${Math.round(dist)}m`;
+      } else {
+        btn.classList.add("is-hidden");
+      }
+    }
+    for (const [id, btn] of this._boatBtns.entries()) {
+      if (!liveIds.has(id)) {
+        btn.remove();
+        this._boatBtns.delete(id);
+      }
+    }
   }
 
   _drawRadar(sim) {

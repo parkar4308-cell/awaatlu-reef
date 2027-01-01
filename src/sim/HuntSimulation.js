@@ -362,6 +362,67 @@ export class HuntSimulation {
     return true;
   }
 
+  fireAtBoat(boatId) {
+    const p = this.player;
+    if (this.status !== "playing" || p.fireCooldown > 0) return false;
+    const boat = this.boats.find((b) => b.id === boatId && b.state !== "sinking" && b.state !== "sunk");
+    if (!boat) return false;
+
+    const weap = WEAPONS[p.weapon] || WEAPONS.spear;
+    p.fireCooldown = weap.cooldown;
+    p.throwAnimTimer = p.weapon === "spear" ? 0.34 : 0.18;
+
+    // Pick highest-priority living weakpoint (explosive fuel drum > gunner > turret > engine > hull)
+    let bestPt = null;
+    for (const key of ["fuel", "fuel0", "fuel1", "fuel2", "gunner", "turret", "engine"]) {
+      if (boat.parts[key] && boat.parts[key].alive) {
+        bestPt = boat.parts[key];
+        break;
+      }
+    }
+    const wp = bestPt ? boatLocalToWorld(boat, bestPt.lx, bestPt.ly, bestPt.lz) : { x: boat.x, y: boat.y + 1.6, z: boat.z };
+
+    const muzzleX = p.x + Math.cos(p.yaw) * 0.45 - Math.sin(p.yaw) * 1.1;
+    const muzzleY = p.y + (p.mode === "breaching" ? 2.25 : 1.95);
+    const muzzleZ = p.z - Math.sin(p.yaw) * 0.45 - Math.cos(p.yaw) * 1.1;
+
+    const dist = Math.max(1.0, Math.hypot(wp.x - muzzleX, wp.y - muzzleY, wp.z - muzzleZ));
+    const tof = dist / weap.speed;
+    const leadX = wp.x + boat.vx * tof * 0.85;
+    const leadY = wp.y + 0.5 * weap.gravity * tof * tof * 0.85;
+    const leadZ = wp.z + boat.vz * tof * 0.85;
+
+    const dx = leadX - muzzleX;
+    const dy = leadY - muzzleY;
+    const dz = leadZ - muzzleZ;
+    const inv = 1 / Math.max(0.01, Math.hypot(dx, dy, dz));
+    const dir = { x: dx * inv, y: dy * inv, z: dz * inv };
+
+    // Aim rider toward the clicked boat target
+    p.aimYaw = Math.atan2(-dx, -dz);
+    p.aimPitch = clamp(Math.asin(clamp(dir.y, -0.8, 0.8)), -0.68, 0.65);
+
+    this.projectiles.push({
+      id: this._nextProjId++,
+      kind: p.weapon,
+      x: muzzleX,
+      y: muzzleY,
+      z: muzzleZ,
+      vx: dir.x * weap.speed,
+      vy: dir.y * weap.speed,
+      vz: dir.z * weap.speed,
+      gravity: weap.gravity,
+      dmg: weap.baseDmg,
+      age: 0,
+      maxAge: 3.0,
+      targetLock: { type: bestPt ? "boat_part" : "boat_hull", entityId: boat.id, partKey: bestPt ? bestPt.key : "hull" },
+      alive: true,
+    });
+
+    this._emit({ type: p.weapon === "spear" ? "spear_throw" : "bow_shot", x: muzzleX, y: muzzleY, z: muzzleZ });
+    return true;
+  }
+
   step(dtReal, input = {}) {
     if (this.status !== "playing") {
       this.realTime += Math.min(0.05, Math.max(0.001, dtReal));
